@@ -112,13 +112,29 @@ PLANETNAMES = ('Saturn', 'Jupiter', 'Mars', 'Sun', 'Venus', 'Mercury', 'Moon')
 
 def almuten_figuris(chrt):
     """Morinus's Almuten Figuris (Tables > Almutens, with its options) as a
-    one-element tuple of the planet name, None when tied; None when the chart
+    one-element tuple of the planet name; when several planets tie, the one
+    chosen by the user (chrt.chosen_almuten), else None; None when the chart
     has no almutens (not a full chart)."""
     alm = getattr(chrt, 'almutens', None)
     if alm is None:
         return None
     pl, score, tie = alm.maxscore
-    return (None if tie or pl < 0 else PLANETNAMES[pl],)
+    if tie or pl < 0:
+        chosen = getattr(chrt, 'chosen_almuten', None)
+        return (chosen if chosen in tied_almutens(chrt) else None,)
+    return (PLANETNAMES[pl],)
+
+
+def tied_almutens(chrt):
+    """The planets (names) sharing the highest Almuten Figuris score; empty
+    when one planet wins or the chart has no almutens."""
+    alm = getattr(chrt, 'almutens', None)
+    if alm is None:
+        return []
+    pl, score, tie = alm.maxscore
+    if not tie or pl < 0:
+        return []
+    return [PLANETNAMES[i] for i, s in enumerate(alm.scores) if s == score]
 
 
 def analyse(chrt):

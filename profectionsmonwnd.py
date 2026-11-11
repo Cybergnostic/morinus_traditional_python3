@@ -33,7 +33,7 @@ class ProfectionsMonWnd(commonwnd.CommonWnd):
         else:
             self.COLUMN_NUM = 12
         self.CELL_WIDTH = 3 * self.FONT_SIZE
-        self.BIG_CELL_WIDTH = 7 * self.FONT_SIZE
+        self.BIG_CELL_WIDTH = 8 * self.FONT_SIZE
         self.TITLE_HEIGHT = self.LINE_HEIGHT
         self.TITLE_WIDTH = self.CELL_WIDTH + (self.COLUMN_NUM - 1) * self.BIG_CELL_WIDTH
         self.SPACE_TITLEY = 0
@@ -45,7 +45,8 @@ class ProfectionsMonWnd(commonwnd.CommonWnd):
         self.WIDTH = commonwnd.CommonWnd.BORDER + self.TABLE_WIDTH + commonwnd.CommonWnd.BORDER
         self.HEIGHT = commonwnd.CommonWnd.BORDER + self.TABLE_HEIGHT + commonwnd.CommonWnd.BORDER
         self.SetVirtualSize((self.WIDTH, self.HEIGHT))
-        self.fntMorinus = util.truetype(common.common.symbols, self.FONT_SIZE)
+        # planet and sign symbols at the size of the other tables (Positions, Firdaria, Primary Directions)
+        self.fntMorinus = util.truetype(common.common.symbols, 3 * self.FONT_SIZE // 2)
         self.fntText = util.truetype(common.common.abc, self.FONT_SIZE)
         self.signs = common.common.signs
         self.deg_symbol = '\xb0'

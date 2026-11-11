@@ -17,6 +17,35 @@ except ImportError:
 import multiwheel_highlight as mh
 
 
+class AlmutenTie(unittest.TestCase):
+	"""With several almutens the temperament counts the one the user chose."""
+
+	@staticmethod
+	def chart(scores, tie, **extra):
+		best = max(scores)
+		return NS(almutens=NS(scores=scores, maxscore=[scores.index(best), best, tie]), **extra)
+
+	def test_tie_lists_only_the_top_planets(self):
+		import traditional
+		c = self.chart([3, 9, 1, 9, 2, 0, 9], True)
+		self.assertEqual(traditional.tied_almutens(c), ['Jupiter', 'Sun', 'Moon'])
+		self.assertEqual(traditional.almuten_figuris(c), (None,))
+
+	def test_choice_is_used_only_while_it_is_still_tied(self):
+		import traditional
+		c = self.chart([3, 9, 1, 9, 2, 0, 0], True, chosen_almuten='Sun')
+		self.assertEqual(traditional.almuten_figuris(c), ('Sun',))
+		c.chosen_almuten = 'Mars'		# from before the scoring options changed
+		self.assertEqual(traditional.almuten_figuris(c), (None,))
+
+	def test_single_winner_needs_no_question(self):
+		import traditional
+		c = self.chart([3, 9, 1, 4, 2, 0, 0], False, chosen_almuten='Sun')
+		self.assertEqual(traditional.tied_almutens(c), [])
+		self.assertEqual(traditional.almuten_figuris(c), ('Jupiter',))
+		self.assertEqual(traditional.tied_almutens(NS()), [])
+
+
 class PtolemaicAgesAndParticipators(unittest.TestCase):
 
 	def test_ages(self):

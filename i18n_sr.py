@@ -663,6 +663,8 @@ TEXTS.update({
     'Traditionally about 5-6 degrees.': 'Tradicionalno oko 5-6 stepeni.',
     'Traditionally about 6 degrees.': 'Tradicionalno oko 6 stepeni.',
     'Day or night chart?': 'Dnevna ili noćna karta?',
+    'Almuten Figuris': 'Almuten figuris',
+    'Several planets are tied for Almuten Figuris.\n\nWhich one should the temperament count?': 'Više planeta ima isti najveći broj bodova za almuten figuris.\n\nKoju da računam u temperamentu?',
     'Day chart': 'Dnevna karta', 'Night chart': 'Noćna karta',
     'The Sun is %.2f\xb0 below the horizon, %s the day/night orb of %.1f\xb0, so the sect of this chart is doubtful.\n\nTreat it as a day chart?':
         'Sunce je %.2f\xb0 ispod horizonta, %s orbisa dana/noći od %.1f\xb0, pa je sekta ove karte nesigurna.\n\nDa li je tretirati kao dnevnu kartu?',

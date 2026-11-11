@@ -6,6 +6,7 @@ import wx
 import wx.adv
 import conditionswnd
 import temperamentwnd
+import traditional
 import hylegwnd
 import zodiacalreleasing
 import zodiacalreleasingwnd
@@ -18,6 +19,7 @@ import hoursrisesetworkspace
 import dodecacalcdlg
 import starnames
 import tradoptions
+import recentcharts
 import tradoptsdlg
 import chartlookdlg
 import settingswnd
@@ -256,6 +258,8 @@ class MFrame(wx.Frame):
             self.mhoros.AppendSubMenu(self.mrecent, i18n.tr('Recent charts'))
             self.filehistory = wx.FileHistory()
             self.filehistory.UseMenu(self.mrecent)
+            for path in reversed(recentcharts.load()):
+                self.filehistory.AddFileToHistory(path)
             self.Bind(wx.EVT_MENU_RANGE, self.OnFileHistory, id=wx.ID_FILE1, id2=wx.ID_FILE9)
         sep(self.mhoros)
         add(self.mhoros, self.ID_Save, 'HMSave', self.onSave)
@@ -747,7 +751,7 @@ class MFrame(wx.Frame):
                 self.enableMenus(True)
                 self.handleCaption(True)
                 self.dirty = False
-                self.filehistory.AddFileToHistory(fpath)
+                self.addRecent(fpath)
                 self.destroyDlgs()
         dlg.Destroy()
         return
@@ -850,6 +854,7 @@ class MFrame(wx.Frame):
                 self.handleCaption(True)
                 f.close()
                 self.dirty = False
+                self.addRecent(fpath)
             except IOError:
                 dlgm = wx.MessageDialog(self, i18n.tr(mtexts.txtsfiles['FileError']), i18n.tr(mtexts.txtsfiles['Error']), wx.OK | wx.ICON_EXCLAMATION)
                 dlgm.ShowModal()
@@ -960,14 +965,26 @@ class MFrame(wx.Frame):
                 self.enableMenus(True)
                 self.handleCaption(True)
                 self.dirty = False
-                self.filehistory.AddFileToHistory(path)
+                self.addRecent(path)
                 self.destroyDlgs()
         else:
             dlgm = wx.MessageDialog(self, i18n.tr(mtexts.txtsfiles['FileError']), i18n.tr(mtexts.txtsfiles['Error']), wx.OK | wx.ICON_EXCLAMATION)
             dlgm.ShowModal()
             dlgm.Destroy()
             self.filehistory.RemoveFileFromHistory(fileNum)
+            self.saveRecent()
         return
+
+    def addRecent(self, path):
+        # the File > Recent charts list, kept in Opts/recent.json
+        if getattr(self, 'filehistory', None) is None:
+            return
+        self.filehistory.AddFileToHistory(os.path.abspath(path))
+        self.saveRecent()
+
+    def saveRecent(self):
+        history = self.filehistory
+        recentcharts.save([history.GetHistoryFile(i) for i in range(history.GetCount())])
 
     def destroyDlgs(self):
         if self.trdatedlg != None:
@@ -1056,7 +1073,7 @@ class MFrame(wx.Frame):
             frame.Show(True)
 
     def onTemperament(self, event):
-        if not self.splash:
+        if not self.splash and self.askAlmuten():
             wait = wx.BusyCursor()
             frame = temperamentwnd.TemperamentFrame(self, self.title, self.horoscope, self.options)
             frame.Show(True)
@@ -2217,6 +2234,23 @@ class MFrame(wx.Frame):
 
     def onSettings(self, event):
         settingswnd.show(self)
+
+    def askAlmuten(self):
+        """When several planets tie for Almuten Figuris the temperament counts only
+        one: the user chooses it each time the worksheet is opened. False if cancelled."""
+        names = traditional.tied_almutens(self.horoscope)
+        if not names:
+            return True
+        dlg = wx.SingleChoiceDialog(self, i18n.tr('Several planets are tied for Almuten Figuris.\n\nWhich one should the temperament count?'),
+                                    i18n.tr('Almuten Figuris'), [mtexts.txtscommon[n] for n in names])
+        previous = getattr(self.horoscope, 'chosen_almuten', None)
+        if previous in names:
+            dlg.SetSelection(names.index(previous))
+        ok = dlg.ShowModal() == wx.ID_OK
+        if ok:
+            self.horoscope.chosen_almuten = names[dlg.GetSelection()]
+        dlg.Destroy()
+        return ok
 
     def askSect(self, chrt, arc):
         """Chart.sectquestion: day (True) or night (False) for a chart whose Sun
