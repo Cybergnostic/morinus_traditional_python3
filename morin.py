@@ -2421,6 +2421,7 @@ class MFrame(wx.Frame):
         self.SetTitle(i18n.tr(self.title))
 
     def drawSplash(self):
+        self.buffer = None
         self.splashBitmap = None
         self.updateStatus()
         if getattr(self, 'sidebar', None):
@@ -2509,7 +2510,9 @@ class MFrame(wx.Frame):
         self.drawClient(wx.PaintDC(self))
 
     def drawClient(self, dc):
-        if not self.splash:
+        # Showing the sidebar can trigger a Windows repaint before drawChart
+        # returns. Keep the splash visible until the first chart is ready.
+        if not self.splash and self.buffer is not None:
             dc.DrawBitmap(self.buffer, 0, 0)
             return
 
