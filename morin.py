@@ -144,6 +144,9 @@ class MFrame(wx.Frame):
 
     def __init__(self, parent, id, title, opts):
         wx.Frame.__init__(self, parent, id, i18n.tr(title), wx.DefaultPosition, wx.Size(MFrame.XSIZE, MFrame.YSIZE))
+        icon_path = os.path.join("Res", "morinus-icon.png")
+        if os.path.isfile(icon_path):
+            self.SetIcon(wx.Icon(icon_path, wx.BITMAP_TYPE_PNG))
         self.sectanswers = {}
         chart.Chart.sectquestion = self.askSect
         self.fpath = ''
