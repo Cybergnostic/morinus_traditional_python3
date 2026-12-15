@@ -33,7 +33,7 @@ import returnslistframe
 import os
 import pickle
 import datetime
-from PIL import Image
+from PIL import Image, ImageFilter
 import astrology
 import houses
 import planets
@@ -144,12 +144,15 @@ class MFrame(wx.Frame):
 
     def __init__(self, parent, id, title, opts):
         wx.Frame.__init__(self, parent, id, i18n.tr(title), wx.DefaultPosition, wx.Size(MFrame.XSIZE, MFrame.YSIZE))
-        self.portrait = wx.Image(os.path.join('Res', 'morinus-icon.png'), wx.BITMAP_TYPE_PNG)
-        if self.portrait.IsOk():
+        try:
+            with Image.open(os.path.join('Res', 'morinus-icon.png')) as source:
+                self.portrait = source.convert('RGBA')
+        except OSError:
+            self.portrait = None
+        if self.portrait is not None:
             icons = wx.IconBundle()
             for size in (16, 24, 32, 48, 64, 128, 256):
-                scaled = self.portrait.Scale(size, size, wx.IMAGE_QUALITY_HIGH)
-                icons.AddIcon(wx.Icon(wx.Bitmap(scaled)))
+                icons.AddIcon(wx.Icon(self.portraitBitmap(size)))
             self.SetIcons(icons)
         self.sectanswers = {}
         chart.Chart.sectquestion = self.askSect
@@ -2345,8 +2348,8 @@ class MFrame(wx.Frame):
         info.Copyright = mtexts.txtscommon['FreeSoft']
         info.Description = mtexts.txtscommon['Description'] + str(astrology.swe_version())
         info.SetWebSite('https://morinus.cybergnostic6.workers.dev/', i18n.tr('Morinus website'))
-        if self.portrait.IsOk():
-            info.SetIcon(wx.Icon(wx.Bitmap(self.portrait.Scale(80, 80, wx.IMAGE_QUALITY_HIGH))))
+        if self.portrait is not None:
+            info.SetIcon(wx.Icon(self.portraitBitmap(self.FromDIP(80), self.GetContentScaleFactor())))
         info.Developers = [
             'Jovan Veljković (Cybergnostic), Serbia; cybergnostic6@gmail.com\n'
             + i18n.tr('(Python 3 and Linux port, traditional techniques, new interface)') + '\n\nMorinus 6.2:',
@@ -2419,6 +2422,19 @@ class MFrame(wx.Frame):
         else:
             self.title = self.origtitle
         self.SetTitle(i18n.tr(self.title))
+
+    def portraitBitmap(self, side, scale=1):
+        # Render at physical pixel resolution, including on Retina displays.
+        pixels = round(side * scale)
+        image = self.portrait.resize((pixels, pixels), Image.Resampling.LANCZOS)
+        # Keep the engraved lines distinct after reduction and preserve the rim's alpha.
+        mask = (ImageFilter.UnsharpMask(radius=1.05, percent=120, threshold=3) if side > 256
+                else ImageFilter.UnsharpMask(radius=0.85, percent=85, threshold=3))
+        detail = image.filter(mask)
+        detail.putalpha(image.getchannel('A'))
+        bitmap = wx.Bitmap.FromBufferRGBA(pixels, pixels, detail.tobytes())
+        bitmap.SetScaleFactor(scale)
+        return bitmap
 
     def drawSplash(self):
         self.buffer = None
@@ -2525,11 +2541,13 @@ class MFrame(wx.Frame):
         tw, th = dc.GetTextExtent(caption)
         width, height = self.GetClientSize()
         gap = self.FromDIP(16)
-        side = max(1, min(self.FromDIP(320), width - gap, height - th - 3 * gap))
+        side = max(1, min(self.FromDIP(448), width - gap, height - th - 3 * gap))
         y = (height - side - gap - th) // 2
-        if self.portrait.IsOk():
-            if self.splashBitmap is None or self.splashBitmap.GetWidth() != side:
-                self.splashBitmap = wx.Bitmap(self.portrait.Scale(side, side, wx.IMAGE_QUALITY_HIGH))
+        if self.portrait is not None:
+            scale = self.GetContentScaleFactor()
+            if (self.splashBitmap is None or self.splashBitmap.GetWidth() != round(side * scale)
+                    or self.splashBitmap.GetScaleFactor() != scale):
+                self.splashBitmap = self.portraitBitmap(side, scale)
             dc.DrawBitmap(self.splashBitmap, (width - side) // 2, y, True)
         dc.DrawText(caption, (width - tw) // 2, y + side + gap)
 
