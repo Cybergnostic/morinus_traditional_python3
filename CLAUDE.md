@@ -29,7 +29,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" python3 tests/guismoke.py /tmp/copy /tmp
 python3 tests/check_smoke.py /tmp/out/guismoke.json   # must report 0 errors and 0 clipped controls
 ```
 
-There is no linter configured. CI (`.github/workflows/guismoke.yml`) runs unit tests, the focused multiwheel smoke test, the full smoke test, and a Serbian smoke test on Linux and Windows; `windows-build.yml` builds the PyInstaller/Inno Setup package (`packaging/windows/`) and runs refcompare. A release tag `v<version>` must match `version.py`.
+There is no linter configured. CI (`.github/workflows/guismoke.yml`) runs unit tests and GUI smoke tests on Linux and Windows; `windows.yml` builds the PyInstaller/Inno Setup package and runs reference comparisons; `macos.yml` builds and smoke-tests native Intel and Apple Silicon DMGs. `release.yml` runs on a public `v<version>` tag matching `version.py` and publishes only after Windows and both macOS matrix jobs succeed. `classic.yml` is dispatched manually to publish the legacy `clean-port` edition.
 
 ## Architecture
 
@@ -53,3 +53,12 @@ There is no linter configured. CI (`.github/workflows/guismoke.yml`) runs unit t
 - Known original-program bugs kept on purpose are listed in README "Known issues" and in `tests/check_smoke.py` `KNOWN`.
 
 @AGENTS.md
+
+## Release and synchronization procedure
+
+- Follow `AGENTS.md`. Make general changes in the public canonical codebase, then synchronize public commits into the private installation; never push or merge private history into public. If a general fix originates privately, transfer only audited shared changes onto a clean public branch/clone. Do not push all branches or tags.
+- Before publication, check the staged diff, tracked files and commit ancestry for personal data, private modules, private configuration and unrelated changes. Review shared source differences after synchronizing, preserving intentional private-only differences.
+- Run the Windows and GUI CI on public main and dispatch `macos.yml` for both architectures. Inspect failed job steps/logs before modifying source; a runner allocation failure is not a compilation failure.
+- Match the public and private `version.py` values, and add the matching section to `packaging/changes.md`. Only tag a tested, clean public commit. Never create release tags in the private repository.
+- After tag-triggered release succeeds, verify the Windows installer and portable ZIP, Intel and Apple Silicon DMGs, Linux archive, `files.json` and `latest.json`. Validate asset names, checksums and the update metadata, and test upgrading without losing charts, options or places. Windows can self-install updates; Linux/macOS notify and open the download page. Older releases without file manifests require a full installer.
+- Publish Morinus Classic separately via `classic.yml`; it must never become the latest Traditional release. Native Git installations are updated with Git, not packaged installers.
