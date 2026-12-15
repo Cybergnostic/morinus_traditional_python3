@@ -1,446 +1,357 @@
-# Recovered from morinus.exe (Morinus 6.2, March 2014) by decompiling its Python 2.7
-# bytecode; verified against the original bytecode. Original comments are not recoverable.
+"""The place search: one field that searches the user's own places and the
+offline atlas while typing, like the command search (Ctrl+K). A place can also
+be entered by its coordinates. choose() fills in the place fields of the
+dialogs that have them (chart data, transits, default location)."""
+
+import threading
+
 import i18n
-import sys
 import wx
-import intvalidator
-import placedb
-import placeslistdlg
-import geonames
 import atlas
-import tradoptions
+import geonames
+import intvalidator
 import mtexts
-import util
-provider = wx.SimpleHelpProvider()
-wx.HelpProvider.Set(i18n.tr(provider))
+import placesearch
+import tradoptions
 
-class PlaceListCtrl(wx.ListCtrl):
-    PLACE = 0
-    LON = 1
-    LAT = 2
-    ZONE = 3
-    ALT = 4
-    COLNUM = ALT + 1
+MAXONLINE = 20
 
-    def __init__(self, parent, ID, pos=wx.DefaultPosition, size=wx.DefaultSize, style=0):
-        wx.ListCtrl.__init__(self, parent, ID, pos, size, style)
-        self.placedata = {}
-        self.load()
-        self.Populate()
-        self.Id = ID
-        self.changed = False
 
-    def Populate(self):
-        self.InsertColumn(PlaceListCtrl.PLACE, i18n.tr(mtexts.txtsplacesdlg['Place']))
-        self.InsertColumn(PlaceListCtrl.LON, mtexts.txtsplacesdlg['Long'] + '.')
-        self.InsertColumn(PlaceListCtrl.LAT, mtexts.txtsplacesdlg['Lat'] + '.')
-        self.InsertColumn(PlaceListCtrl.ZONE, i18n.tr(mtexts.txtsplacesdlg['Zone']))
-        self.InsertColumn(PlaceListCtrl.ALT, mtexts.txtsplacesdlg['Alt'] + '.')
-        items = list(self.placedata.items())
-        for key, data in items:
-            index = self.InsertItem(self.GetItemCount(), i18n.tr(data[0]))
-            self.SetItem(index, PlaceListCtrl.PLACE, i18n.tr(data[0]))
-            self.SetItem(index, PlaceListCtrl.LON, i18n.tr(data[1]))
-            self.SetItem(index, PlaceListCtrl.LAT, i18n.tr(data[2]))
-            self.SetItem(index, PlaceListCtrl.ZONE, i18n.tr(data[3]))
-            self.SetItem(index, PlaceListCtrl.ALT, i18n.tr(data[4]))
-            self.SetItemData(index, key)
-
-        self.SetColumnWidth(PlaceListCtrl.PLACE, 200)
-        self.SetColumnWidth(PlaceListCtrl.LON, 60)
-        self.SetColumnWidth(PlaceListCtrl.LAT, 60)
-        self.SetColumnWidth(PlaceListCtrl.ZONE, 60)
-        self.SetColumnWidth(PlaceListCtrl.ALT, 60)
-        self.currentItem = -1
-        if len(self.placedata):
-            self.currentItem = 0
-            self.SetItemState(self.currentItem, wx.LIST_STATE_SELECTED, wx.LIST_STATE_SELECTED)
-        self.Bind(wx.EVT_LIST_ITEM_SELECTED, self.OnItemSelected)
-        self.Bind(wx.EVT_LIST_COL_CLICK, self.OnColClick)
-
-    def GetListCtrl(self):
-        return self
-
-    def getColumnText(self, index, col):
-        item = self.GetItem(index, col)
-        return item.GetText()
-
-    def OnItemSelected(self, event):
-        self.currentItem = event.GetIndex()
-        event.Skip()
-
-    def OnColClick(self, event):
-        event.Skip()
-
-    def OnAdd(self, item):
-        num = self.GetItemCount()
-        self.InsertItem(num, i18n.tr(item[PlaceListCtrl.PLACE]))
-        for i in range(1, len(item)):
-            self.SetItem(num, i, i18n.tr(item[i]))
-
-        self.currentItem = num
-        self.EnsureVisible(self.currentItem)
-        self.SetItemState(self.currentItem, wx.LIST_STATE_SELECTED, wx.LIST_STATE_SELECTED)
-        self.changed = True
-
-    def OnRemove(self):
-        if self.currentItem != -1:
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtscommon['AreYouSure']), i18n.tr(mtexts.txtscommon['Confirm']), wx.YES_NO | wx.ICON_QUESTION)
-            val = dlg.ShowModal()
-            if val == wx.ID_YES:
-                self.DeleteItem(self.currentItem)
-                if self.GetItemCount() == 0:
-                    self.currentItem = -1
-                elif self.currentItem >= self.GetItemCount():
-                    self.currentItem = self.GetItemCount() - 1
-                    self.SetItemState(self.currentItem, wx.LIST_STATE_SELECTED, wx.LIST_STATE_SELECTED)
-                else:
-                    self.SetItemState(self.currentItem, wx.LIST_STATE_SELECTED, wx.LIST_STATE_SELECTED)
-                self.changed = True
-            dlg.Destroy()
-
-    def OnRemoveAll(self):
-        if self.currentItem != -1:
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtscommon['AreYouSure']), i18n.tr(mtexts.txtscommon['Confirm']), wx.YES_NO | wx.ICON_QUESTION)
-            val = dlg.ShowModal()
-            if val == wx.ID_YES:
-                self.DeleteAllItems()
-                self.currentItem = -1
-                self.changed = True
-            dlg.Destroy()
-
-    def load(self):
-        pdb = placedb.PlaceDB()
-        pdb.read()
-        idx = 1
-        for p in pdb.placedb:
-            self.placedata[idx] = (
-             p.name, p.lon, p.lat, p.tz, p.alt)
-            idx += 1
-
-    def save(self):
-        if self.changed:
-            pdb = placedb.PlaceDB()
-            for i in range(self.GetItemCount()):
-                pdb.add(self.getColumnText(i, PlaceListCtrl.PLACE), self.getColumnText(i, PlaceListCtrl.LON), self.getColumnText(i, PlaceListCtrl.LAT), self.getColumnText(i, PlaceListCtrl.ZONE), self.getColumnText(i, PlaceListCtrl.ALT))
-
-            pdb.sort()
-            pdb.write()
-            self.changed = False
+def number(parent, low, high, help, width=45):
+	c = wx.TextCtrl(parent, -1, '0', validator=intvalidator.IntValidator(low, high), size=(width, -1))
+	c.SetMaxLength(len(str(high)))
+	c.SetHelpText(i18n.tr(mtexts.txtsplacesdlg[help]))
+	c.SetToolTip(i18n.tr(mtexts.txtsplacesdlg[help]))
+	return c
 
 
 class PlacesDlg(wx.Dialog):
-    PLUSCHOICES = ('+', '-')
 
-    def __init__(self, parent, langid, netbook):
-        wx.Dialog.__init__(self)
-        self.SetExtraStyle(wx.DIALOG_EX_CONTEXTHELP)
-        self.Create(parent, -1, i18n.tr(mtexts.txtsplacesdlg['Places']), pos=wx.DefaultPosition, size=wx.DefaultSize, style=wx.DEFAULT_DIALOG_STYLE)
-        self.langid = langid
-        self.netbook = netbook
-        mvsizer = wx.BoxSizer(wx.VERTICAL)
-        mhsizer = wx.BoxSizer(wx.HORIZONTAL)
-        fgsizer = wx.FlexGridSizer(0, 4, 0, 0)
-        vsizer = wx.BoxSizer(wx.VERTICAL)
-        self.splace = wx.StaticBox(self, label='')
-        placesizer = wx.StaticBoxSizer(self.splace, wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Long'] + ':')
-        fgsizer.Add(label, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Deg'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.londeg = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 180), size=(40,
-                                                                                                   -1))
-        self.londeg.SetValue('0')
-        self.londeg.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpLonDeg']))
-        self.londeg.SetMaxLength(3)
-        vvsizer.Add(self.londeg, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Min'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.lonmin = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 59), size=(40,
-                                                                                                  -1))
-        self.lonmin.SetValue('0')
-        self.lonmin.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpMin']))
-        self.lonmin.SetMaxLength(2)
-        vvsizer.Add(self.lonmin, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        self.placerbE = wx.RadioButton(self, -1, i18n.tr(mtexts.txtsplacesdlg['E']), style=wx.RB_GROUP)
-        vvsizer.Add(self.placerbE, 0, wx.ALIGN_LEFT | wx.TOP | wx.RIGHT | wx.LEFT, 2)
-        self.placerbW = wx.RadioButton(self, -1, i18n.tr(mtexts.txtsplacesdlg['W']))
-        vvsizer.Add(self.placerbW, 0, wx.ALIGN_LEFT | wx.TOP | wx.RIGHT | wx.LEFT, 2)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, 5)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Lat'] + ':')
-        fgsizer.Add(label, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Deg'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.latdeg = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 90), size=(40,
-                                                                                                  -1))
-        self.latdeg.SetValue('0')
-        self.latdeg.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpLatDeg']))
-        self.latdeg.SetMaxLength(2)
-        vvsizer.Add(self.latdeg, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Min'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.latmin = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 59), size=(40,
-                                                                                                  -1))
-        self.latmin.SetValue('0')
-        self.latmin.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpMin']))
-        self.latmin.SetMaxLength(2)
-        vvsizer.Add(self.latmin, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        self.placerbN = wx.RadioButton(self, -1, i18n.tr(mtexts.txtsplacesdlg['N']), style=wx.RB_GROUP)
-        vvsizer.Add(self.placerbN, 0, wx.ALIGN_LEFT | wx.TOP | wx.RIGHT | wx.LEFT, 2)
-        self.placerbS = wx.RadioButton(self, -1, i18n.tr(mtexts.txtsplacesdlg['S']))
-        vvsizer.Add(self.placerbS, 0, wx.ALIGN_LEFT | wx.TOP | wx.RIGHT | wx.LEFT, 2)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vsizer.Add(fgsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Place'] + ':')
-        vsizer.Add(label, 0, wx.ALIGN_LEFT | wx.TOP | wx.LEFT | wx.RIGHT, 5)
-        self.birthplace = wx.TextCtrl(self, -1, '', size=(170, -1))
-        self.birthplace.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpPlace']))
-        self.birthplace.SetMaxLength(20)
-        hsizer = wx.BoxSizer(wx.HORIZONTAL)
-        hsizer.Add(self.birthplace, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        ID_Search = wx.NewId()
-        btnSearch = wx.Button(self, ID_Search, i18n.tr(mtexts.txtsplacesdlg['Search']))
-        hsizer.Add(btnSearch, 0, wx.ALIGN_CENTER)
-        vsizer.Add(hsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        placesizer.Add(vsizer, 0, wx.ALIGN_LEFT | wx.ALL, 0)
-        vsubsizer = wx.BoxSizer(wx.VERTICAL)
-        vsubsizer.Add(placesizer, 0, wx.GROW | wx.ALIGN_LEFT | wx.RIGHT, 5)
-        maxonlinesize = wx.StaticBox(self, label=i18n.tr(mtexts.txtsplacesdlg['MaxNumberOnlineSearch']))
-        maxonlinesizesizer = wx.StaticBoxSizer(maxonlinesize, wx.VERTICAL)
-        self.sizeslider = wx.Slider(self, -1, 2, 2, 100, size=(250, -1), style=wx.SL_LABELS)
-        maxonlinesizesizer.Add(self.sizeslider, 1, wx.ALIGN_CENTRE, 5)
-        vsubsizer.Add(maxonlinesizesizer, 0, wx.GROW | wx.ALIGN_LEFT | wx.RIGHT, 5)
-        self.szone = wx.StaticBox(self, label=i18n.tr(mtexts.txtsplacesdlg['Zone']))
-        zonesizer = wx.StaticBoxSizer(self.szone, wx.VERTICAL)
-        hhsizer = wx.BoxSizer(wx.HORIZONTAL)
-        label = wx.StaticText(self, -1, i18n.tr(mtexts.txtsplacesdlg['GMT']))
-        hhsizer.Add(label, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 5)
-        self.pluscb = wx.ComboBox(self, -1, PlacesDlg.PLUSCHOICES[0], size=(50, -1), choices=i18n.tr(PlacesDlg.PLUSCHOICES), style=wx.CB_DROPDOWN | wx.CB_READONLY)
-        self.pluscb.SetStringSelection(PlacesDlg.PLUSCHOICES[0])
-        hhsizer.Add(self.pluscb, 0, wx.LEFT, 5)
-        zonesizer.Add(hhsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        fgsizer = wx.FlexGridSizer(0, 2, 0, 0)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Hour'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.zhour = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 12), size=(40,
-                                                                                                 -1))
-        self.zhour.SetValue('0')
-        self.zhour.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpZoneHour']))
-        self.zhour.SetMaxLength(2)
-        vvsizer.Add(self.zhour, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        vvsizer = wx.BoxSizer(wx.VERTICAL)
-        label = wx.StaticText(self, -1, mtexts.txtsplacesdlg['Min'] + ':')
-        vvsizer.Add(label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        self.zminute = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 59), size=(40,
-                                                                                                   -1))
-        self.zminute.SetValue('0')
-        self.zminute.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpMin']))
-        self.zminute.SetMaxLength(2)
-        vvsizer.Add(self.zminute, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.LEFT, 5)
-        fgsizer.Add(vvsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        zonesizer.Add(fgsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        hhsubsizer = wx.BoxSizer(wx.HORIZONTAL)
-        hhsubsizer.Add(zonesizer, 0, wx.ALIGN_LEFT | wx.RIGHT, 5)
-        self.salt = wx.StaticBox(self, label=i18n.tr(mtexts.txtsplacesdlg['Alt']))
-        altsizer = wx.StaticBoxSizer(self.salt, wx.VERTICAL)
-        self.alt = wx.TextCtrl(self, -1, '', validator=intvalidator.IntValidator(0, 10000), size=(60,
-                                                                                                  -1))
-        self.alt.SetHelpText(i18n.tr(mtexts.txtsplacesdlg['HelpAltitude']))
-        self.alt.SetMaxLength(5)
-        self.alt.SetValue('0')
-        hhhsubsizer = wx.BoxSizer(wx.HORIZONTAL)
-        hhhsubsizer.Add(self.alt, 0, wx.ALIGN_CENTER | wx.ALL, 5)
-        label = wx.StaticText(self, -1, 'm')
-        hhhsubsizer.Add(label, 0, wx.ALIGN_CENTER | wx.TOP, 2)
-        altsizer.Add(hhhsubsizer, 0, wx.GROW | wx.TOP, 20)
-        hhsubsizer.Add(altsizer, 0, wx.GROW | wx.ALIGN_LEFT | wx.RIGHT, 5)
-        vsubsizer.Add(hhsubsizer, 0, wx.GROW | wx.ALIGN_LEFT)
-        sbtns = wx.StaticBox(self, label='')
-        btnssizer = wx.StaticBoxSizer(sbtns, wx.VERTICAL)
-        vsizer = wx.BoxSizer(wx.VERTICAL)
-        ID_Add = wx.NewId()
-        btnAdd = wx.Button(self, ID_Add, i18n.tr(mtexts.txtsplacesdlg['Add']))
-        vsizer.Add(btnAdd, 0, wx.GROW | wx.ALL, 5)
-        if not self.netbook:
-            ID_Remove = wx.NewId()
-            btnRemove = wx.Button(self, ID_Remove, i18n.tr(mtexts.txtsplacesdlg['Remove']))
-            vsizer.Add(btnRemove, 0, wx.GROW | wx.ALL, 5)
-            ID_RemoveAll = wx.NewId()
-            btnRemoveAll = wx.Button(self, ID_RemoveAll, i18n.tr(mtexts.txtsplacesdlg['RemoveAll']))
-            vsizer.Add(btnRemoveAll, 0, wx.GROW | wx.ALL, 5)
-        btnssizer.Add(vsizer, 0, wx.GROW | wx.ALL, 5)
-        vsubsizer.Add(btnssizer, 0, wx.GROW | wx.ALIGN_LEFT | wx.RIGHT, 5)
-        mhsizer.Add(vsubsizer, 0, wx.ALIGN_LEFT | wx.ALL, 0)
-        splaces = wx.StaticBox(self, label='')
-        placessizer = wx.StaticBoxSizer(splaces, wx.VERTICAL)
-        ID_Places = wx.NewId()
-        self.li = PlaceListCtrl(self, ID_Places, size=(465, -1), style=wx.LC_VRULES | wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        placessizer.Add(self.li, 1, wx.GROW | wx.ALL, 5)
-        mhsizer.Add(placessizer, 0, wx.GROW | wx.ALIGN_LEFT | wx.ALL, 0)
-        mvsizer.Add(mhsizer, 0, wx.ALIGN_LEFT | wx.ALL, 5)
-        self.Bind(wx.EVT_BUTTON, self.OnSearch, id=ID_Search)
-        self.Bind(wx.EVT_BUTTON, self.OnAdd, id=ID_Add)
-        if not self.netbook:
-            self.Bind(wx.EVT_BUTTON, self.OnRemove, id=ID_Remove)
-            self.Bind(wx.EVT_BUTTON, self.OnRemoveAll, id=ID_RemoveAll)
-        btnsizer = wx.StdDialogButtonSizer()
-        if wx.Platform != '__WXMSW__':
-            btn = wx.ContextHelpButton(self)
-            btnsizer.AddButton(btn)
-        btnOk = wx.Button(self, wx.ID_OK, i18n.tr(mtexts.txtscommon['Ok']))
-        btnOk.SetHelpText(i18n.tr(mtexts.txtscommon['HelpOk']))
-        btnOk.SetDefault()
-        btnsizer.AddButton(btnOk)
-        self.Bind(wx.EVT_BUTTON, self.onOK, id=wx.ID_OK)
-        btn = wx.Button(self, wx.ID_CANCEL, i18n.tr(mtexts.txtscommon['Cancel']))
-        btn.SetHelpText(i18n.tr(mtexts.txtscommon['HelpCancel']))
-        btnsizer.AddButton(btn)
-        btnsizer.Realize()
-        mvsizer.Add(btnsizer, 0, wx.GROW | wx.ALL, 10)
-        self.SetSizer(mvsizer)
-        mvsizer.Fit(self)
-        btnOk.SetFocus()
+	def __init__(self, parent, query=''):
+		txts = mtexts.txtsplacesdlg
+		super().__init__(parent, title=i18n.tr(txts['Places']), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+		self.places = placesearch.load()	# the user's own
+		self.results = []
+		self.online = {}	# answers of GeoNames by query
+		self.place = None	# the place chosen
 
-    def OnSearch(self, event):
-        txt = self.birthplace.GetValue()
-        if txt == '':
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtsplacesdlg['PlaceEmpty']), '', wx.OK | wx.ICON_EXCLAMATION)
-            dlg.ShowModal()
-            dlg.Destroy()
-            return
-        if len(txt) < 3:
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtsplacesdlg['TooFewChars']), '', wx.OK | wx.ICON_EXCLAMATION)
-            dlg.ShowModal()
-            dlg.Destroy()
-            return
-        if tradoptions.get('place_atlas') and atlas.available():
-            # the offline atlas first; the online search if it has no such place
-            li = atlas.search(txt)
-            if li:
-                pldlg = placeslistdlg.PlacesListDlg(self, li, atlas.search, txt)
-                if pldlg.ShowModal() == wx.ID_OK and pldlg.li.currentItem != -1:
-                    self.fillFields(pldlg.places[pldlg.li.currentItem])
-                    self.OnAdd(None)
-                pldlg.Destroy()
-                return
-        if not tradoptions.get('place_online'):
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtsplacesdlg['NotFound']), '', wx.OK | wx.ICON_EXCLAMATION)
-            dlg.ShowModal()
-            dlg.Destroy()
-            return
-        geonames.Geonames.username = tradoptions.get('place_username') or 'morinastro'
-        wait = wx.BusyCursor()
-        maxnum = self.sizeslider.GetValue()
-        geo = geonames.Geonames(self.birthplace.GetValue(), maxnum, self.langid)
-        if geo.get_location_info() and geo.li:
-            if len(geo.li) == 1:
-                self.fillFields(geo.li[0])
-                self.OnAdd(None)
-            else:
-                pldlg = placeslistdlg.PlacesListDlg(self, geo.li)
-                val = pldlg.ShowModal()
-                if val == wx.ID_OK:
-                    if pldlg.li.currentItem != -1:
-                        self.fillFields(geo.li[pldlg.li.currentItem])
-                        self.OnAdd(None)
-                pldlg.Destroy()
-        else:
-            dlg = wx.MessageDialog(self, i18n.tr(mtexts.txtsplacesdlg['NotFound']), '', wx.OK | wx.ICON_EXCLAMATION)
-            dlg.ShowModal()
+		self.query = wx.SearchCtrl(self, -1, style=wx.TE_PROCESS_ENTER)
+		self.query.SetDescriptiveText(i18n.tr('Search for a town or city'))
+		self.query.SetToolTip(i18n.tr('Name, or name, region or country (e.g. Springfield, Illinois)'))
+		self.query.ShowCancelButton(True)
 
-    def fillFields(self, it):
-        self.birthplace.SetValue(it[geonames.Geonames.NAME])
-        east = True
-        lon = it[geonames.Geonames.LON]
-        if lon < 0.0:
-            east = False
-            lon *= -1
-        d, m, s = util.decToDeg(lon)
-        self.londeg.SetValue(str(d))
-        self.lonmin.SetValue(str(m))
-        if east:
-            self.placerbE.SetValue(True)
-        else:
-            self.placerbW.SetValue(True)
-        north = True
-        lat = it[geonames.Geonames.LAT]
-        if lat < 0.0:
-            north = False
-            lat *= -1
-        d, m, s = util.decToDeg(lat)
-        self.latdeg.SetValue(str(d))
-        self.latmin.SetValue(str(m))
-        if north:
-            self.placerbN.SetValue(True)
-        else:
-            self.placerbS.SetValue(True)
-        plus = True
-        gmtoffs = it[geonames.Geonames.GMTOFFS]
-        if gmtoffs < 0.0:
-            plus = False
-            gmtoffs *= -1
-        gmtoffshour = int(gmtoffs)
-        gmtoffsmin = int((gmtoffs - gmtoffshour) * 60.0)
-        self.zhour.SetValue(str(gmtoffshour))
-        self.zminute.SetValue(str(gmtoffsmin))
-        val = 0
-        if not plus:
-            val = 1
-        self.pluscb.SetStringSelection(PlacesDlg.PLUSCHOICES[val])
-        alt = int(it[geonames.Geonames.ALTITUDE])
-        if alt < 0:
-            alt = 0
-        self.alt.SetValue(str(alt))
+		grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
+		self.status = wx.StaticText(self, -1, '')
+		self.list = wx.ListCtrl(self, -1, size=(690, 300), style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+		for i, (label, width) in enumerate(((txts['Place'], 190), (i18n.tr('Region, country'), 225), (i18n.tr('Coordinates'), 155), (txts['Zone'], 85))):
+			self.list.InsertColumn(i, i18n.tr(label), width=width)
 
-    def OnAdd(self, event):
-        if self.Validate() and self.splace.Validate() and self.szone.Validate() and self.salt.Validate():
-            item = []
-            item.append(self.birthplace.GetValue())
-            dirtxt = 'E'
-            if self.placerbW.GetValue():
-                dirtxt = 'W'
-            lon = self.londeg.GetValue().zfill(2) + dirtxt + self.lonmin.GetValue().zfill(2)
-            item.append(lon)
-            dirtxt = 'N'
-            if self.placerbS.GetValue():
-                dirtxt = 'S'
-            lat = self.latdeg.GetValue().zfill(2) + dirtxt + self.latmin.GetValue().zfill(2)
-            item.append(lat)
-            sign = '+'
-            if self.pluscb.GetCurrentSelection() == 1:
-                sign = '-'
-            zone = sign + self.zhour.GetValue() + ':' + self.zminute.GetValue().zfill(2)
-            item.append(zone)
-            alt = self.alt.GetValue()
-            item.append(alt)
-            # a place already in the list is selected instead of added again
-            for i in range(self.li.GetItemCount()):
-                if [self.li.getColumnText(i, col) for col in range(PlaceListCtrl.COLNUM)] == item:
-                    self.li.currentItem = i
-                    self.li.EnsureVisible(i)
-                    self.li.SetItemState(i, wx.LIST_STATE_SELECTED, wx.LIST_STATE_SELECTED)
-                    return
-            self.li.OnAdd(item)
+		hint = wx.StaticText(self, -1, i18n.tr('★ your own places  ·  Up / Down to select  ·  Enter to choose'))
+		hint.SetForegroundColour(grey)
+		credit = wx.StaticText(self, -1, i18n.tr('Atlas: GeoNames (CC BY 4.0)'))
+		credit.SetForegroundColour(grey)
 
-    def OnRemove(self, event):
-        self.li.OnRemove()
+		self.manualckb = wx.CheckBox(self, -1, i18n.tr('Enter the coordinates'))
+		self.manualckb.SetToolTip(i18n.tr('For a place the atlas does not have, or to correct the one selected'))
+		self.btnonline = wx.Button(self, -1, i18n.tr('Search online'))
+		self.btnonline.SetToolTip(i18n.tr('Ask GeoNames for places the atlas does not have'))
+		self.btnremove = wx.Button(self, -1, i18n.tr(txts['Remove']))
+		self.btnremove.SetToolTip(i18n.tr('Remove the selected place from your own places'))
 
-    def OnRemoveAll(self, event):
-        self.li.OnRemoveAll()
+		# entering a place by hand
+		self.manual = wx.Panel(self)
+		self.name = wx.TextCtrl(self.manual, -1, '', size=(170, -1))
+		self.name.SetMaxLength(20)
+		self.latdeg, self.latmin = number(self.manual, 0, 90, 'HelpLatDeg'), number(self.manual, 0, 59, 'HelpMin')
+		self.northsouth = wx.Choice(self.manual, -1, choices=[txts['N'], txts['S']])
+		self.londeg, self.lonmin = number(self.manual, 0, 180, 'HelpLonDeg'), number(self.manual, 0, 59, 'HelpMin')
+		self.eastwest = wx.Choice(self.manual, -1, choices=[txts['E'], txts['W']])
+		self.plusminus = wx.Choice(self.manual, -1, choices=['+', '-'])
+		self.zhour, self.zminute = number(self.manual, 0, 12, 'HelpZoneHour'), number(self.manual, 0, 59, 'HelpMin')
+		self.alt = number(self.manual, 0, 10000, 'HelpAltitude', 60)
+		self.btnadd = wx.Button(self.manual, -1, i18n.tr('Add to your places'))
+		for c in (self.northsouth, self.eastwest, self.plusminus):
+			c.SetSelection(0)
 
-    def onOK(self, event):
-        self.li.save()
-        self.Close()
-        self.SetReturnCode(wx.ID_OK)
+		def row(*items):
+			s = wx.BoxSizer(wx.HORIZONTAL)
+			for it in items:
+				s.Add(wx.StaticText(self.manual, -1, it) if isinstance(it, str) else it, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+			return s
+		grid = wx.FlexGridSizer(0, 4, 8, 10)
+		for label, field in ((txts['Place'], self.name), (txts['Alt'], row(self.alt, 'm')),
+				(txts['Lat'], row(self.latdeg, '°', self.latmin, '′', self.northsouth)),
+				(txts['Long'], row(self.londeg, '°', self.lonmin, '′', self.eastwest)),
+				(txts['GMT'], row(self.plusminus, self.zhour, ':', self.zminute)), (None, self.btnadd)):
+			grid.Add(wx.StaticText(self.manual, -1, label+':' if label else ''), 0, wx.ALIGN_CENTER_VERTICAL)
+			grid.Add(field, 0, wx.ALIGN_CENTER_VERTICAL)
+		self.manual.SetSizer(grid)
+		self.manual.Hide()
+
+		self.btnok = wx.Button(self, wx.ID_OK, i18n.tr(mtexts.txtscommon['Ok']))
+		self.btnok.SetDefault()
+		cancel = wx.Button(self, wx.ID_CANCEL, i18n.tr(mtexts.txtscommon['Cancel']))
+
+		layout = wx.BoxSizer(wx.VERTICAL)
+		layout.Add(self.query, 0, wx.EXPAND | wx.ALL, 12)
+		layout.Add(self.status, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+		layout.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+		foot = wx.BoxSizer(wx.HORIZONTAL)
+		foot.Add(hint, 0)
+		foot.AddStretchSpacer()
+		foot.Add(credit, 0, wx.LEFT, 12)
+		layout.Add(foot, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+		tools = wx.BoxSizer(wx.HORIZONTAL)
+		tools.Add(self.manualckb, 0, wx.ALIGN_CENTER_VERTICAL)
+		tools.AddStretchSpacer()
+		tools.Add(self.btnonline, 0, wx.LEFT, 8)
+		tools.Add(self.btnremove, 0, wx.LEFT, 8)
+		layout.Add(tools, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+		layout.Add(self.manual, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+		buttons = wx.BoxSizer(wx.HORIZONTAL)
+		buttons.AddStretchSpacer()
+		buttons.Add(self.btnok, 0, wx.RIGHT, 8)
+		buttons.Add(cancel, 0)
+		layout.Add(buttons, 0, wx.EXPAND | wx.ALL, 12)
+		self.SetSizerAndFit(layout)
+
+		self.timer = wx.Timer(self)
+		self.Bind(wx.EVT_TIMER, lambda e: self.refresh(), self.timer)
+		self.Bind(wx.EVT_WINDOW_DESTROY, self.onDestroy)
+		self.query.Bind(wx.EVT_TEXT, lambda e: self.timer.StartOnce(150))
+		self.query.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN, lambda e: self.query.SetValue(''))
+		self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, lambda e: self.onSelection())
+		self.list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self.onOK)
+		self.list.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.onListMenu)
+		self.Bind(wx.EVT_CHAR_HOOK, self.onKey)
+		self.manualckb.Bind(wx.EVT_CHECKBOX, self.onManual)
+		self.btnonline.Bind(wx.EVT_BUTTON, self.onOnline)
+		self.btnremove.Bind(wx.EVT_BUTTON, self.onRemove)
+		self.btnadd.Bind(wx.EVT_BUTTON, self.onAdd)
+		self.btnok.Bind(wx.EVT_BUTTON, self.onOK)
+		self.query.ChangeValue(query)
+		self.refresh()
+		self.CentreOnParent()
+		wx.CallAfter(lambda: self and self.query.SetFocus())
+
+	def onDestroy(self, event):
+		if event.GetEventObject() is self:
+			self.timer.Stop()
+		event.Skip()
+
+	# the list
+
+	def refresh(self, select=None):
+		"""Shows the places for the text typed; select: the place to select."""
+		self.timer.Stop()
+		query = self.query.GetValue().strip()
+		if not query:
+			self.results = self.places
+			status = i18n.tr('Your places: %d') % len(self.places)
+		else:
+			lookup = atlas.search if tradoptions.get('place_atlas') else lambda q: []
+			if query in self.online:
+				lookup = lambda q: self.online[q]
+			# one letter starts too many places: only the user's own
+			self.results = placesearch.search(self.places, query, lookup if len(query) > 1 else lambda q: [])
+			status = i18n.tr('Places found: %d') % len(self.results)
+			if not self.results:
+				status = i18n.tr('No such place. Check the spelling, search online or enter the coordinates.')
+		self.status.SetLabel(status)
+		self.list.Freeze()
+		self.list.DeleteAllItems()
+		for i, p in enumerate(self.results):
+			self.list.InsertItem(i, ('★ ' if p.saved else '')+p.name)
+			for col, text in ((1, p.region), (2, placesearch.coordinates(p)), (3, 'GMT'+p.zone)):
+				self.list.SetItem(i, col, text)
+		self.list.Thaw()
+		if self.results and (query or select is not None):
+			self.select(self.results.index(select) if select in self.results else 0)
+		self.onSelection()
+
+	def select(self, i):
+		self.list.SetItemState(i, wx.LIST_STATE_SELECTED | wx.LIST_STATE_FOCUSED, wx.LIST_STATE_SELECTED | wx.LIST_STATE_FOCUSED)
+		self.list.EnsureVisible(i)
+
+	def selected(self):
+		i = self.list.GetFirstSelected()
+		return self.results[i] if 0 <= i < len(self.results) else None
+
+	def onSelection(self):
+		p = self.selected()
+		self.btnremove.Enable(p is not None and p.saved)
+		self.btnonline.Enable(bool(tradoptions.get('place_online')) and len(self.query.GetValue().strip()) > 2)
+		if self.manualckb.GetValue():
+			if p is not None:
+				self.fillManual(p)
+		self.btnok.Enable(p is not None or self.manualckb.GetValue())
+
+	def onKey(self, event):
+		key = event.GetKeyCode()
+		focus = wx.Window.FindFocus()
+		typing = focus is not None and (focus is self.query or focus.GetParent() is self.query)
+		if typing and key in (wx.WXK_UP, wx.WXK_DOWN):
+			if self.results:
+				i = self.list.GetFirstSelected()
+				self.select(0 if i == -1 else max(0, min(len(self.results)-1, i+(1 if key == wx.WXK_DOWN else -1))))
+		elif typing and key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+			if self.timer.IsRunning():
+				self.refresh()
+			self.onOK(None)
+		else:
+			event.Skip()
+
+	# the user's own places
+
+	def onListMenu(self, event):
+		menu = wx.Menu()
+		remove = menu.Append(wx.ID_ANY, i18n.tr(mtexts.txtsplacesdlg['Remove']))
+		removeall = menu.Append(wx.ID_ANY, i18n.tr('Remove all your places...'))
+		remove.Enable(self.btnremove.IsEnabled())
+		removeall.Enable(bool(self.places))
+		menu.Bind(wx.EVT_MENU, self.onRemove, remove)
+		menu.Bind(wx.EVT_MENU, self.onRemoveAll, removeall)
+		self.list.PopupMenu(menu)
+		menu.Destroy()
+
+	def confirmed(self, text):
+		return wx.MessageBox(text+'\n\n'+i18n.tr(mtexts.txtscommon['AreYouSure']), i18n.tr(mtexts.txtscommon['Confirm']),
+			wx.YES_NO | wx.ICON_QUESTION, self) == wx.YES
+
+	def onRemove(self, event):
+		p = self.selected()
+		if p is not None and p.saved and self.confirmed(p.name):
+			self.places = [q for q in self.places if q is not p]
+			placesearch.save(self.places)
+			self.refresh()
+
+	def onRemoveAll(self, event):
+		if self.confirmed(i18n.tr('Your places: %d') % len(self.places)):
+			self.places = []
+			placesearch.save(self.places)
+			self.refresh()
+
+	def keep(self, place):
+		"""Adds the place to the user's own; returns it as it is there."""
+		places, place = placesearch.add(self.places, place)
+		if places is not self.places:
+			self.places = places
+			placesearch.save(places)
+		return place
+
+	# a place entered by hand
+
+	def onManual(self, event):
+		self.manual.Show(self.manualckb.GetValue())
+		# the dialog grows by the fields: the list keeps its size
+		size = self.manual.GetBestSize().height+12
+		w, h = self.GetSize()
+		self.SetMinSize((-1, -1))
+		self.SetSize((w, h+(size if self.manualckb.GetValue() else -size)))
+		self.Layout()
+		if self.manualckb.GetValue() and self.selected() is None:
+			self.name.SetValue(self.query.GetValue().strip()[:20])
+		self.onSelection()
+
+	def fillManual(self, p):
+		d, m, c = placesearch.parse(p.lat)
+		self.latdeg.SetValue(str(d))
+		self.latmin.SetValue(str(m))
+		self.northsouth.SetSelection('NS'.index(c))
+		d, m, c = placesearch.parse(p.lon)
+		self.londeg.SetValue(str(d))
+		self.lonmin.SetValue(str(m))
+		self.eastwest.SetSelection('EW'.index(c))
+		h, m = p.zone[1:].split(':')
+		self.plusminus.SetSelection('+-'.index(p.zone[0]))
+		self.zhour.SetValue(str(int(h)))
+		self.zminute.SetValue(str(int(m)))
+		self.alt.SetValue(p.alt)
+		self.name.SetValue(p.name)
+
+	def manualPlace(self):
+		"""The place in the fields, or None (the field that is wrong is shown)."""
+		if not self.name.GetValue().strip():
+			wx.MessageBox(i18n.tr(mtexts.txtsplacesdlg['PlaceEmpty']), '', wx.OK | wx.ICON_EXCLAMATION, self)
+			self.name.SetFocus()
+			return None
+		if not self.manual.Validate():
+			return None
+		num = lambda c: int(c.GetValue())
+		p = placesearch.Place(self.name.GetValue().strip(),
+			placesearch.compose(num(self.londeg), num(self.lonmin), 'EW'[self.eastwest.GetSelection()]),
+			placesearch.compose(num(self.latdeg), num(self.latmin), 'NS'[self.northsouth.GetSelection()]),
+			'%s%d:%02d' % ('+-'[self.plusminus.GetSelection()], num(self.zhour), num(self.zminute)), str(num(self.alt)), '', False)
+		sel = self.selected()
+		return p._replace(region=sel.region) if sel is not None and sel.name == p.name else p
+
+	def onAdd(self, event):
+		p = self.manualPlace()
+		if p is not None:
+			p = self.keep(p)
+			self.query.ChangeValue('')
+			self.refresh(p)
+
+	# GeoNames
+
+	def onOnline(self, event):
+		query = self.query.GetValue().strip()
+		geonames.Geonames.username = tradoptions.get('place_username') or 'morinastro'
+		geo = geonames.Geonames(query, MAXONLINE, mtexts.current)
+		self.status.SetLabel(i18n.tr('Searching online...'))
+		self.btnonline.Enable(False)
+
+		def ask():
+			try:
+				found = geo.get_location_info()
+			except Exception:
+				found = None
+			wx.CallAfter(lambda: self and self.onAnswer(query, found))
+		threading.Thread(target=ask, daemon=True).start()
+
+	def onAnswer(self, query, found):
+		if found:
+			self.online[query] = found
+		if query != self.query.GetValue().strip():
+			return	# another search by now
+		self.refresh()
+		if found is None:
+			self.status.SetLabel(i18n.tr('GeoNames does not answer. Is there an internet connection?'))
+
+	def onOK(self, event):
+		p = self.manualPlace() if self.manualckb.GetValue() else self.selected()
+		if p is None:
+			return
+		query = self.query.GetValue().strip()
+		if query in self.online and not p.saved and p.alt == '0':
+			wait = wx.BusyCursor()
+			alt = geonames.Geonames(query, 1, mtexts.current).get_elevation(placesearch.degrees(p.lon), placesearch.degrees(p.lat))
+			p = p._replace(alt=str(max(0, int(alt or 0))))
+		self.place = self.keep(p)
+		self.EndModal(wx.ID_OK)
+
+
+def choose(dlg, name):
+	"""Shows the place search over dlg and fills in its place fields with the
+	place chosen; name: its field of the place's name. False if cancelled."""
+	pdlg = PlacesDlg(dlg)
+	ok = pdlg.ShowModal() == wx.ID_OK
+	p = pdlg.place
+	pdlg.Destroy()
+	if not ok or p is None:
+		return False
+	name.SetValue(p.name.strip())
+	d, m, c = placesearch.parse(p.lon)
+	dlg.londeg.SetValue(str(d))
+	dlg.lonmin.SetValue(str(m))
+	(dlg.placerbE if c == 'E' else dlg.placerbW).SetValue(True)
+	d, m, c = placesearch.parse(p.lat)
+	dlg.latdeg.SetValue(str(d))
+	dlg.latmin.SetValue(str(m))
+	(dlg.placerbN if c == 'N' else dlg.placerbS).SetValue(True)
+	h, m = p.zone[1:].split(':')
+	dlg.pluscb.SetStringSelection(p.zone[0])
+	dlg.zhour.SetValue(str(int(h)))
+	dlg.zminute.SetValue(str(int(m)))
+	dlg.alt.SetValue(p.alt)
+	return True

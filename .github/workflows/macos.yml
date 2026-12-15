@@ -1,0 +1,64 @@
+name: macOS distribution
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [feature/macos-distribution]
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'packaging/macos/**'
+      - 'morinus.py'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Verify runner architecture
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
+      - name: Test automatic time zones
+        run: python -m unittest discover -s tests -p 'test_auto_timezone.py'
+      - name: Build application and DMG
+        env:
+          VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
+          # my settings and charts go only into builds of the private repository
+          PRIVATE_DATA: ${{ github.event.repository.private && '1' || '' }}
+        run: bash packaging/macos/build.sh
+      - name: Verify packaged application can start
+        run: |
+          python - <<'PY'
+          import os, subprocess, time
+          app = os.path.abspath("dist/Morinus.app/Contents/MacOS/Morinus")
+          p = subprocess.Popen([app])
+          time.sleep(20)
+          if p.poll() is not None:
+              raise SystemExit(f"Morinus exited prematurely: {p.returncode}")
+          p.terminate()
+          try:
+              p.wait(timeout=10)
+          except subprocess.TimeoutExpired:
+              p.kill()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MorinusTraditional-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error

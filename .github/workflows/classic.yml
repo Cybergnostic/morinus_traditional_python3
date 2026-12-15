@@ -1,0 +1,82 @@
+# Morinus Classic: the 2014 program as it was (branch clean-port), as a Windows
+# installer and a Linux archive. Run by hand (Actions > Morinus Classic > Run
+# workflow) when that branch changes; it replaces the release "classic".
+name: Morinus Classic
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (otherwise only build it)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: '6.2'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: clean-port
+          path: classic
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install wxPython Pillow setuptools pyinstaller
+      - name: Build
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build-classic.ps1 -Source classic -Version $env:VERSION
+      - name: The program starts
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MorinusClassic\MorinusClassic.exe -WorkingDirectory dist\MorinusClassic -PassThru
+          Start-Sleep -Seconds 20
+          $p.Refresh()
+          if ($p.HasExited) { throw "MorinusClassic.exe exited with code $($p.ExitCode)" }
+          $title = $p.MainWindowTitle
+          Stop-Process -Id $p.Id -Force
+          if ($title -notlike 'Morinus*') { throw "unexpected main window '$title'" }
+      - name: Zip
+        shell: pwsh
+        run: |
+          Remove-Item dist\MorinusClassic\Opts\* -Recurse -ErrorAction SilentlyContinue
+          Compress-Archive -Path dist\MorinusClassic -DestinationPath "dist\MorinusClassic-$env:VERSION-windows.zip"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MorinusClassic
+          path: |
+            dist/MorinusClassic-*-setup.exe
+            dist/MorinusClassic-*-windows.zip
+          if-no-files-found: error
+
+  publish:
+    needs: windows
+    if: ${{ inputs.publish && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: clean-port
+      - uses: actions/download-artifact@v5
+        with:
+          name: MorinusClassic
+          path: dist
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git archive --prefix="MorinusClassic-$VERSION/" -o "MorinusClassic-$VERSION-linux.tar.gz" HEAD
+          cat > notes.md <<'N'
+          The Morinus of 2014 (6.2 by Robert Nagy), ported to Python 3 with nothing added, only bug fixes. It installs beside Morinus Traditional; the two do not share settings or charts.
+          N
+          gh release delete classic --cleanup-tag --yes || true
+          # never the "latest" release: that one is what the program updates to
+          gh release create classic dist/* "MorinusClassic-$VERSION-linux.tar.gz" --target "$(git rev-parse HEAD)" --latest=false \
+            --title "Morinus Classic $VERSION" --notes-file notes.md

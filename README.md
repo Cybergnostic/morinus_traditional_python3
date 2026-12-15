@@ -113,8 +113,8 @@ Added in this version:
 - **Automatic time zones** — a button in New Chart / Edit Data looks up the
   time zone and daylight saving for the birth date and place (offline);
   see [below](#automatic-time-zones-birth-data).
-- **Offline atlas** — the place search (New Chart → Place → Search) looks up
-  236,000 places worldwide without internet; see [below](#offline-atlas).
+- **Offline atlas** — the place search (the place button in New Chart) looks up
+  your own places and 236,000 others as you type, without internet; see [below](#offline-atlas).
 
 The planetary conditions and the temperament come from
 [hor-tools](hor_tools/VENDORED.txt) (vendored in `hor_tools/`), run on
@@ -130,6 +130,17 @@ and run it. It installs for the current user (no administrator rights needed)
 into `%LOCALAPPDATA%\Programs\Morinus Traditional`, where your settings,
 charts and places are kept; updating or uninstalling leaves them in place.
 The `.zip` in the same release is the same program to run from any folder.
+
+Once a day Morinus looks for a new version (Settings → Windows and errors turns
+this off; Help → Check for updates looks at once). On Windows it fetches only
+the changed files when it can and installs them after you close it. On Linux
+and macOS it opens the download page.
+
+### macOS
+
+Download the disk image for your processor (`arm64` for Apple silicon, `x86_64`
+for Intel) from the same release. It is not signed by Apple: after the first
+attempt to open it, choose *System Settings → Privacy & Security → Open Anyway*.
 
 ### Linux
 
@@ -505,9 +516,11 @@ new natal selection when clearing a temporary non-natal override.
 
 The Windows build and `install.sh` include what this needs. In **New Chart**
 or **Edit Data**, enter the civil birth date/time and select a location
-(or enter longitude/latitude). Click **Auto time zone (date + location)**,
-review the IANA zone, standard GMT offset and daylight-saving flag, and
-confirm. This works offline: the zone comes from `timezonefinder`'s zone
+(or enter longitude/latitude). The time zone and daylight saving are filled in
+by themselves, and follow when you change the date or the place, until you set
+them by hand; **Auto time zone (date + location)** looks them up again. You are
+asked only when the answer is doubtful: before 1970, at sea, and in the hour
+the clocks go back. This works offline: the zone comes from `timezonefinder`'s zone
 borders, or without it from the nearest place in the offline atlas (within
 30 km).
 
@@ -516,10 +529,10 @@ flag. The automatic lookup deliberately splits those values to avoid
 counting summer time twice. You can change the values manually afterward.
 Existing charts are never automatically rewritten.
 
-Dates before 1970 require independent historical verification. BC dates and
-Julian-calendar input are not supported by the automatic lookup. Ambiguous
-autumn clock-change times and nonexistent spring clock-change times are
-rejected; enter researched settings manually. Daylight saving that does not
+Dates before 1970 are confirmed in a dialog: they require independent historical verification. BC dates and
+Julian-calendar input are not supported by the automatic lookup. For a time
+that occurred twice on the autumn clock change you choose summer or standard
+time; a time skipped in spring is refused. Daylight saving that does not
 fit Morinus's one-hour checkbox (such as Irish winter time, which IANA counts
 as negative DST) is entered as the total offset with DST unchecked. Offsets beyond
 Morinus's 12-hour field must be entered manually. The lookup does not change
@@ -530,19 +543,30 @@ Run the isolated time-zone tests with
 
 ## Offline atlas
 
-**Search** in the Places dialog (the **Place** button in New Chart / Edit
-Data) looks in the offline atlas first: every place in the world with 500 or
+The place search (the **Place** button in New Chart / Edit Data) looks in your
+own places (marked ★) and in the offline atlas: every place in the world with 500 or
 more inhabitants (about 236,000), from [GeoNames](https://www.geonames.org).
 Names can be typed without diacritics (*Nis* finds Niš) or in other spellings
 and scripts (*Nisch*, *Ниш*); add a region or country after a comma to narrow
-it down (*Springfield, Illinois*, *Nis, RS*). The results window searches again
+it down (*Springfield, Illinois*, *Nis, RS*). It searches
 as you type. Choosing a place fills its coordinates, altitude and present-day
-standard time zone and adds it to your places list; for the birth date's own
-offset and daylight saving, use **Auto time zone** in the chart data. A place
-that is not in the atlas is looked up online as before.
+standard time zone and adds it to your places list. For a place that is not in
+the atlas use **Search online**, or **Enter the coordinates**.
 
 Without `Res/atlas.db` the search is online only; build it with
 `python3 tools/build_atlas.py` (or `./install.sh`).
+
+## Releases
+
+- **A release:** set `version.py`, write its section in `packaging/changes.md`,
+  and push the tag `v<version>` to the public repository. `release.yml` builds
+  the Windows installer, zip and small updates from earlier versions, the macOS
+  disk images and the Linux archive, and publishes them with `latest.json`,
+  which the program reads to offer updates (`updates.py`).
+- **Morinus Classic** (the `clean-port` branch) is built by running
+  `classic.yml` by hand; it publishes the release `classic`.
+- The repository variable `SITE_URL` (optional) is the download page the program
+  opens; without it, the release on GitHub.
 
 ## Credits and licences
 

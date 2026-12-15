@@ -8,7 +8,7 @@ import rangechecker
 import placesdlg
 import mtexts
 import util
-from auto_timezone import resolve_timezone, TimezoneLookupError
+from auto_timezone import resolve_timezone, needs_confirmation, AmbiguousTimeError, TimezoneLookupError
 import tradoptions
 provider = wx.SimpleHelpProvider()
 wx.HelpProvider.Set(i18n.tr(provider))
@@ -233,6 +233,14 @@ class DataDlg(wx.Dialog):
         auto_zone_btn = wx.Button(self, -1, i18n.tr('Auto time zone (date + location)'))
         zonesizer.Add(auto_zone_btn, 0, wx.ALIGN_LEFT | wx.ALL, 5)
         self.Bind(wx.EVT_BUTTON, self.onAutoTimezone, auto_zone_btn)
+        # the IANA zone the fields above were filled in from
+        self.zonename = wx.StaticText(self, -1, '', style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
+        zonesizer.Add(self.zonename, 0, wx.GROW | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
+        self.autozone = None	# the zone fields as the lookup filled them in
+        self.loadedzone = None	# (lookup arguments, zone fields) of the chart being edited
+        self.settledargs = None	# the lookup arguments of autozone
+        self.followtimer = wx.Timer(self)
+        self.Bind(wx.EVT_WINDOW_DESTROY, self.onDestroy)
         self.daylightckb.SetHelpText(i18n.tr(mtexts.txtsdatadlg['HelpDaylight']))
         vvsubsizer = wx.BoxSizer(wx.VERTICAL)
         vvsubsizer.Add(zonesizer, 2, wx.ALIGN_LEFT | wx.ALL, 0)
@@ -284,11 +292,20 @@ class DataDlg(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.onOK, id=wx.ID_OK)
         self.Bind(wx.EVT_BUTTON, self.onPlaceButton, id=ID_PlaceButton)
         self.Bind(wx.EVT_COMBOBOX, self.onZone, id=self.zonecb.GetId())
+        self.Bind(wx.EVT_TIMER, self.onFollow, self.followtimer)
+        for c in (self.year, self.month, self.day, self.hour, self.minute, self.sec, self.londeg, self.lonmin, self.latdeg, self.latmin):
+            c.Bind(wx.EVT_TEXT, self.onWhenWhere)
+        for c in (self.placerbE, self.placerbW, self.placerbN, self.placerbS):
+            c.Bind(wx.EVT_RADIOBUTTON, self.onWhenWhere)
+        self.timeckb.Bind(wx.EVT_CHECKBOX, self.onWhenWhere)
+        self.calcb.Bind(wx.EVT_COMBOBOX, self.onWhenWhere)
         self.name.SetFocus()
 
     def onOK(self, event):
         if self.Validate() and self.stime.Validate() and self.splace.Validate() and self.szone.Validate() and self.sphs:
             if util.checkDate(int(self.year.GetValue()), int(self.month.GetValue()), int(self.day.GetValue())):
+                if not self.settleZone():
+                    return
                 self.Close()
                 self.SetReturnCode(wx.ID_OK)
             else:
@@ -297,53 +314,145 @@ class DataDlg(wx.Dialog):
                 dlgm.Destroy()
         return
 
-    def onAutoTimezone(self, event, quiet=False):
-        """Explicit lookup; existing charts/manual edits are never changed silently.
-        quiet (after choosing a place): no messages when no zone can be given."""
+    def onAutoTimezone(self, event):
+        """The button: the zone in force at the place on the date."""
+        self.loadedzone = None
+        self.findZone()
+
+    def lookupArgs(self):
+        """Date, time and coordinates as resolve_timezone takes them."""
+        lat = int(self.latdeg.GetValue()) + int(self.latmin.GetValue()) / 60.0
+        lon = int(self.londeg.GetValue()) + int(self.lonmin.GetValue()) / 60.0
+        if self.placerbS.GetValue():
+            lat = -lat
+        if self.placerbW.GetValue():
+            lon = -lon
+        return tuple(int(c.GetValue()) for c in (self.year, self.month, self.day, self.hour, self.minute, self.sec)) + (lat, lon)
+
+    def manualDate(self):
+        """Why the date has no automatic time zone, or None."""
         if self.timeckb.GetValue():
-            if quiet:
-                return
-            wx.MessageBox(i18n.tr('Automatic time zones require an AD/CE date. Use manual settings for BC dates.'),
-                          i18n.tr('Automatic time zone'), wx.OK | wx.ICON_WARNING, self)
-            return
+            return i18n.tr('Automatic time zones require an AD/CE date. Use manual settings for BC dates.')
         if self.calcb.GetCurrentSelection() != chart.Time.GREGORIAN:
-            if quiet:
-                return
-            wx.MessageBox(i18n.tr('Automatic time zones require a Gregorian calendar date. Use manual settings for Julian dates.'),
-                          i18n.tr('Automatic time zone'), wx.OK | wx.ICON_WARNING, self)
-            return
+            return i18n.tr('Automatic time zones require a Gregorian calendar date. Use manual settings for Julian dates.')
+        return None
+
+    def findZone(self):
+        """Fills in the zone and daylight saving. Asks only when the answer is
+        doubtful (a date before 1970, a place at sea, an hour the clocks went
+        through twice) and says so when there is none. False: not filled in."""
+        title = i18n.tr('Automatic time zone')
         try:
-            lat = int(self.latdeg.GetValue()) + int(self.latmin.GetValue()) / 60.0
-            lon = int(self.londeg.GetValue()) + int(self.lonmin.GetValue()) / 60.0
-            if self.placerbS.GetValue():
-                lat = -lat
-            if self.placerbW.GetValue():
-                lon = -lon
-            name, offset_minutes, dst, warning = resolve_timezone(
-                int(self.year.GetValue()), int(self.month.GetValue()),
-                int(self.day.GetValue()), int(self.hour.GetValue()),
-                int(self.minute.GetValue()), int(self.sec.GetValue()), lat, lon)
+            reason = self.manualDate()
+            if reason is not None:
+                raise TimezoneLookupError(reason)
+            args = self.lookupArgs()
+            result = resolve_timezone(*args)
+        except AmbiguousTimeError as exc:
+            dlg = wx.MessageDialog(self, i18n.tr('The clocks were put back that night, so this time occurred twice. Was it before the change (daylight saving) or after it (standard time)?'),
+                                   title, wx.YES_NO | wx.ICON_QUESTION)
+            dlg.SetYesNoLabels(i18n.tr('Daylight saving'), i18n.tr('Standard time'))
+            result = exc.summer if dlg.ShowModal() == wx.ID_YES else exc.standard
+            dlg.Destroy()
         except (TimezoneLookupError, ValueError) as exc:
-            if quiet:
-                return
-            wx.MessageBox(str(exc), i18n.tr('Automatic time zone'),
-                          wx.OK | wx.ICON_WARNING, self)
-            return
-        sign = '+' if offset_minutes >= 0 else '-'
-        hours, minutes = divmod(abs(offset_minutes), 60)
-        confirmation = ('IANA zone: %s\nStandard GMT offset: %s%02d:%02d\n'
-                        'Daylight saving: %s\n\n%s\n\nApply to chart?'
-                        % (name, sign, hours, minutes, 'Yes' if dst else 'No',
-                           warning or 'Please confirm the offset is correct.'))
-        if wx.MessageBox(i18n.tr(confirmation), i18n.tr('Automatic time zone'),
-                         wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
-            return
+            self.stopFollowing()
+            wx.MessageBox(i18n.tr(str(exc)), title, wx.OK | wx.ICON_WARNING, self)
+            return False
+        else:
+            if needs_confirmation(result, args[0]):
+                name, minutes, dst, warning = result
+                question = i18n.tr('%s: GMT%s, daylight saving: %s.') % (name, self.offsetText(minutes), i18n.tr('Yes' if dst else 'No'))
+                question += '\n\n' + i18n.tr(warning) + '\n\n' + i18n.tr('Use this time zone?')
+                if wx.MessageBox(question, title, wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
+                    self.stopFollowing()
+                    return False
+        self.applyZone(result)
+        self.settledargs = args
+        return True
+
+    def offsetText(self, minutes):
+        return '%s%d:%02d' % (('+' if minutes >= 0 else '-',) + divmod(abs(minutes), 60))
+
+    def applyZone(self, result):
+        name, minutes, dst, warning = result
+        hours, mins = divmod(abs(minutes), 60)
         self.zonecb.SetSelection(chart.Time.ZONE)
         self.enableGMT(True)
-        self.pluscb.SetStringSelection(sign)
+        self.pluscb.SetStringSelection('+' if minutes >= 0 else '-')
         self.zhour.SetValue(str(hours))
-        self.zminute.SetValue(str(minutes))
+        self.zminute.SetValue(str(mins))
         self.daylightckb.SetValue(dst)
+        self.autozone = self.zoneFields()
+        self.setZoneName(name)
+
+    def zoneFields(self):
+        return (self.zonecb.GetCurrentSelection(), self.pluscb.GetCurrentSelection(), self.zhour.GetValue(), self.zminute.GetValue(), self.daylightckb.GetValue())
+
+    def setZoneName(self, name):
+        self.zonename.SetLabel(name)
+        self.zonename.SetToolTip(name)
+
+    def stopFollowing(self):
+        """The zone fields are the user's from now on."""
+        self.autozone = self.loadedzone = None
+        self.setZoneName('')
+
+    def following(self):
+        """Was the zone found automatically, and not changed by hand since?"""
+        if self.autozone is not None and self.autozone != self.zoneFields():
+            self.stopFollowing()
+        return self.autozone is not None
+
+    def onDestroy(self, event):
+        if event.GetEventObject() is self:
+            self.followtimer.Stop()
+        event.Skip()
+
+    def onWhenWhere(self, event):
+        """The date, time or coordinates changed: a zone found automatically
+        follows them (once the typing pauses)."""
+        event.Skip()
+        if self.autozone is not None or self.loadedzone is not None:
+            self.followtimer.StartOnce(400)
+
+    def onFollow(self, event):
+        # a chart opened for editing: its zone follows too if it is the one the
+        # lookup gives for the date it had; any other zone was the user's choice
+        if self.loadedzone is not None:
+            args, fields = self.loadedzone
+            self.loadedzone = None
+            if fields == self.zoneFields():
+                try:
+                    result = resolve_timezone(*args)
+                except (TimezoneLookupError, ValueError):
+                    return
+                if needs_confirmation(result, args[0]):
+                    return
+                name, minutes, dst, warning = result
+                hours, mins = divmod(abs(minutes), 60)
+                if fields == (chart.Time.ZONE, 0 if minutes >= 0 else 1, str(hours), str(mins), dst):
+                    self.autozone = fields
+                    self.settledargs = args
+        if not self.following() or self.manualDate() is not None:
+            return
+        try:
+            args = self.lookupArgs()
+            result = resolve_timezone(*args)
+        except (TimezoneLookupError, ValueError):
+            return	# half-typed, or to be asked about on OK
+        if not needs_confirmation(result, args[0]):
+            self.applyZone(result)
+            self.settledargs = args
+
+    def settleZone(self):
+        """On OK: the zone found automatically is the one of the final date.
+        False: it could not be given and the user has to look at it."""
+        self.followtimer.Stop()
+        if self.loadedzone is not None:
+            self.onFollow(None)
+        if not self.following() or self.settledargs == self.lookupArgs() and self.manualDate() is None:
+            return True
+        return self.findZone()
 
     def onZone(self, event):
         self.enableGMT(self.zonecb.GetCurrentSelection() == 0)
@@ -357,57 +466,13 @@ class DataDlg(wx.Dialog):
         self.zminutelabel.Enable(enable)
 
     def onPlaceButton(self, event):
-        pdlg = placesdlg.PlacesDlg(self, self.langid, self.netbook)
-        val = pdlg.ShowModal()
-        if val == wx.ID_OK:
-            if pdlg.li.currentItem != -1:
-                place = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.PLACE)
-                lon = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.LON)
-                lat = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.LAT)
-                zone = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.ZONE)
-                alt = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.ALT)
-                self.birthplace.SetValue(place.strip())
-                idx = lon.find('E')
-                if idx == -1:
-                    idx = lon.find('W')
-                    self.placerbW.SetValue(True)
-                else:
-                    self.placerbE.SetValue(True)
-                fr = 0
-                if lon[0] == '0':
-                    fr = 1
-                self.londeg.SetValue(lon[fr:idx])
-                idx += 1
-                if lon[idx] == '0':
-                    idx += 1
-                self.lonmin.SetValue(lon[idx:])
-                idx = lat.find('N')
-                if idx == -1:
-                    idx = lat.find('S')
-                    self.placerbS.SetValue(True)
-                else:
-                    self.placerbN.SetValue(True)
-                fr = 0
-                if lat[0] == '0':
-                    fr = 1
-                self.latdeg.SetValue(lat[fr:idx])
-                idx += 1
-                if lat[idx] == '0':
-                    idx += 1
-                self.latmin.SetValue(lat[idx:])
-                self.pluscb.SetStringSelection(zone[0])
-                zone = zone[1:]
-                idx = zone.find(':')
-                self.zhour.SetValue(zone[0:idx])
-                idx += 1
-                if zone[idx] == '0':
-                    idx += 1
-                self.zminute.SetValue(zone[idx:])
-                self.alt.SetValue(alt)
-                # the place's zone is today's; offer the one in force on the birth date
-                if tradoptions.get('place_timezone'):
-                    self.onAutoTimezone(None, quiet=True)
-        pdlg.Destroy()
+        if placesdlg.choose(self, self.birthplace):
+            # the place's zone is today's standard time; the chart needs the one
+            # in force on its date
+            self.stopFollowing()
+            # (not over a choice of Greenwich or local time)
+            if tradoptions.get('place_timezone') and self.manualDate() is None and self.zonecb.GetCurrentSelection() == chart.Time.ZONE:
+                self.findZone()
 
     def initialize(self):
         self.timeckb.SetValue(False)
@@ -476,6 +541,8 @@ class DataDlg(wx.Dialog):
             self.placerbS.SetValue(True)
         self.alt.SetValue(str(chrt.place.altitude))
         self.notes.SetValue(chrt.notes)
+        if tradoptions.get('place_timezone') and self.manualDate() is None:
+            self.loadedzone = (self.lookupArgs(), self.zoneFields())
 
     def check(self, chrt):
         changed = False
@@ -505,9 +572,9 @@ class DataDlg(wx.Dialog):
             changed = True
         elif self.zonecb.GetCurrentSelection() != chrt.time.zt:
             changed = True
-        idx = 0
-        if not chrt.time.plus:
-            idx = 1
+        idx = 0 if chrt.time.plus else 1
+        if changed:
+            pass
         elif self.pluscb.GetCurrentSelection() != idx:
             changed = True
         elif int(self.zhour.GetValue()) != chrt.time.zh:
@@ -530,6 +597,6 @@ class DataDlg(wx.Dialog):
             changed = True
         elif self.placerbN.GetValue() != chrt.place.north:
             changed = True
-        elif self.alt.GetValue() != chrt.place.altitude:
+        elif int(self.alt.GetValue()) != chrt.place.altitude:
             changed = True
         return changed

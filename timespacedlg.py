@@ -259,53 +259,7 @@ class TimeSpaceDlg(wx.Dialog):
         self.zminutelabel.Enable(enable)
 
     def onPlaceButton(self, event):
-        pdlg = placesdlg.PlacesDlg(self, self.langid, self.netbook)
-        val = pdlg.ShowModal()
-        if val == wx.ID_OK:
-            if pdlg.li.currentItem != -1:
-                place = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.PLACE)
-                lon = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.LON)
-                lat = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.LAT)
-                zone = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.ZONE)
-                alt = pdlg.li.getColumnText(pdlg.li.currentItem, placesdlg.PlaceListCtrl.ALT)
-                self.birthplace.SetValue(place.strip())
-                idx = lon.find('E')
-                if idx == -1:
-                    idx = lon.find('W')
-                    self.placerbW.SetValue(True)
-                else:
-                    self.placerbE.SetValue(True)
-                fr = 0
-                if lon[0] == '0':
-                    fr = 1
-                self.londeg.SetValue(lon[fr:idx])
-                idx += 1
-                if lon[idx] == '0':
-                    idx += 1
-                self.lonmin.SetValue(lon[idx:])
-                idx = lat.find('N')
-                if idx == -1:
-                    idx = lat.find('S')
-                    self.placerbS.SetValue(True)
-                else:
-                    self.placerbN.SetValue(True)
-                fr = 0
-                if lat[0] == '0':
-                    fr = 1
-                self.latdeg.SetValue(lat[fr:idx])
-                idx += 1
-                if lat[idx] == '0':
-                    idx += 1
-                self.latmin.SetValue(lat[idx:])
-                self.pluscb.SetStringSelection(zone[0])
-                zone = zone[1:]
-                idx = zone.find(':')
-                self.zhour.SetValue(zone[0:idx])
-                idx += 1
-                if zone[idx] == '0':
-                    idx += 1
-                self.zminute.SetValue(zone[idx:])
-                self.alt.SetValue(alt)
+        placesdlg.choose(self, self.birthplace)
 
     def initialize(self, chrt, ti=None):
         if ti == None:

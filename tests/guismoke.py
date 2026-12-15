@@ -113,7 +113,7 @@ class TracingFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 HANDLERS = ['onLoad', 'comparisonGrid', 'multiWheel', 'chartQuality', 'tablePresentation', 'profectionsMonthly', 'aspectsWorkspace', 'positionsWorkspace', 'fixedStarsWorkspace', 'hoursRiseSetWorkspace', 'lunationNavigator', 'ephemerisWorkspace', 'legacyShortcuts', 'transitSearch', 'clickWheel', 'onPositions', 'onAlmutenZodiacal', 'onAlmutenChart', 'onAlmutenTopical', 'onMisc', 'onMunPos', 'onAntiscia',
 	'onAspects', 'onMidpoints', 'onRiseSet', 'onSpeeds', 'onZodPars', 'onFixedStars', 'onFixedStarsAsps', 'onLots', 'onStrip',
 	'onPlanetaryHours', 'onExactTransits', 'onProfections', 'onUserSpeculum', 'onFirdaria', 'onPrimaryDirs', 'onTransits',
-	'onRevolutions', 'onSunTransits', 'onSecondaryDirs', 'onElections', 'onReturnsList', 'menu:mcharts', 'menu:mview', 'onChartLook', 'settings', 'onConditions', 'onTemperament', 'onHyleg', 'onZRFortune', 'onZRSpirit', 'onDecennials', 'onCircumambulation', 'onHeliacal', 'onStarAngles', 'onDodecaCalc', 'onTradOpts:0', 'onTradOpts:1', 'onTradOpts:2', 'onTradOpts:3', 'onTradOpts:4', 'onTradOpts:5', 'onTradOpts:6', 'onTradOpts:7', 'onTradOpts:8', 'onSquareChart', 'onSyzygyChart', 'onSyzygyChart2',
+	'onRevolutions', 'onSunTransits', 'onSecondaryDirs', 'onElections', 'onReturnsList', 'menu:mcharts', 'menu:mview', 'onChartLook', 'settings', 'placeSearch', 'updates', 'onConditions', 'onTemperament', 'onHyleg', 'onZRFortune', 'onZRSpirit', 'onDecennials', 'onCircumambulation', 'onHeliacal', 'onStarAngles', 'onDodecaCalc', 'onTradOpts:0', 'onTradOpts:1', 'onTradOpts:2', 'onTradOpts:3', 'onTradOpts:4', 'onTradOpts:5', 'onTradOpts:6', 'onTradOpts:7', 'onTradOpts:8', 'onSquareChart', 'onSyzygyChart', 'onSyzygyChart2',
 	'onProfectionsChart', 'onHelioChart', 'onEphemeris', 'onFindTime', 'onSynastry', 'onSaveAsBitmap', 'onSave', 'onHereAndNow',
 	'onNew', 'onData', 'onLoad',
 	'onAppearance1', 'onAppearance2', 'onDignities', 'onTriplicities', 'onTerms', 'onDecans', 'onChartAlmuten', 'onTopicals',
@@ -1413,6 +1413,40 @@ def main():
 						evt = wx.MouseEvent(wx.wxEVT_LEFT_UP)
 						evt.SetPosition(wx.Point(w*fx//10, h*fy//10))
 						frame.GetEventHandler().ProcessEvent(evt)
+			elif name == 'placeSearch':
+				import placesdlg
+				import placesearch
+				found = [('Niš', 21.90333, 43.32472, 'RS', 'Central Serbia, Serbia', 194, 1.0)]
+				dlg = placesdlg.PlacesDlg(frame)
+				dlg.ShowModal()
+				dlg.online['nis'] = found
+				dlg.query.ChangeValue('nis')
+				dlg.refresh()
+				if dlg.selected() is None:
+					raise AssertionError('the place search did not select the place found')
+				if not dlg.manualckb.GetValue():
+					dlg.manualckb.SetValue(True)
+					dlg.onManual(None)
+				show_briefly(dlg)
+				dlg.onAdd(None)
+				if not any(p.name == dlg.name.GetValue() for p in placesearch.load()):
+					raise AssertionError('the place added was not saved')
+				dlg.Destroy()
+			elif name == 'updates':
+				import updates
+				import updatesdlg
+				entry = {'name': 'x.exe', 'size': 5000000, 'sha256': '0' * 64}
+				update = updates.Update({'version': '99.0', 'notes': ['A new table'] * 12, 'windows': {'full': entry, 'patches': {}}})
+				for can in (False, True):	# with the web page, and with the installer
+					original, updates.installable = updates.installable, lambda can=can: can
+					state['depth'] = 1	# its buttons would open a browser or download
+					try:
+						dlg = updatesdlg.UpdateDlg(frame, update)
+						dlg.ShowModal()
+						dlg.Destroy()
+					finally:
+						updates.installable = original
+						state['depth'] = 0
 			elif name == 'settings':
 				# the Settings window is not modal: visit its categories, search, then use every control
 				import settingswnd

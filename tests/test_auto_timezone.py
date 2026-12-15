@@ -4,7 +4,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from auto_timezone import TimezoneLookupError, resolve_timezone
+from auto_timezone import AmbiguousTimeError, TimezoneLookupError, needs_confirmation, resolve_timezone
 
 
 class FakeFinder:
@@ -45,6 +45,21 @@ class AutoTimezoneTests(unittest.TestCase):
         with finder(FakeFinder):
             with self.assertRaises(TimezoneLookupError):
                 resolve_timezone(2026, 10, 25, 2, 30, 0, 43.32, 21.9)
+
+    def test_ambiguous_time_has_both_answers(self):
+        with finder(FakeFinder), self.assertRaises(AmbiguousTimeError) as caught:
+            resolve_timezone(2026, 10, 25, 2, 30, 0, 43.32, 21.9)
+        self.assertEqual(caught.exception.summer[1:3], (60, True))
+        self.assertEqual(caught.exception.standard[1:3], (60, False))
+
+    def test_asks_only_when_doubtful(self):
+        with finder(FakeFinder):
+            for year, asks in ((1945, True), (1969, True), (1970, False), (1988, False), (2026, False)):
+                self.assertEqual(needs_confirmation(resolve_timezone(year, 6, 8, 12, 0, 0, 43.32, 21.9), year), asks, year)
+        with finder(DublinFinder):
+            self.assertFalse(needs_confirmation(resolve_timezone(2020, 7, 15, 12, 0, 0, 53.35, -6.26), 2020))
+        with finder(SeaFinder):
+            self.assertTrue(needs_confirmation(resolve_timezone(2000, 1, 1, 12, 0, 0, 0.0, -30.0), 2000))
 
     def test_old_dates_warn(self):
         with finder(FakeFinder):

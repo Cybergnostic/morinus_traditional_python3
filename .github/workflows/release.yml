@@ -1,0 +1,61 @@
+# A release: tag the commit v<version> (the same as version.py, with a section
+# in packaging/changes.md) and push the tag to the public repository. Publishes
+# the Windows installer, zip and updates, the macOS disk images, the Linux
+# archive and latest.json, which the program asks for updates (updates.py).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  # never from the private repository: its builds contain private settings
+  windows:
+    if: ${{ !github.event.repository.private }}
+    uses: ./.github/workflows/windows.yml
+
+  macos:
+    if: ${{ !github.event.repository.private }}
+    uses: ./.github/workflows/macos.yml
+
+  publish:
+    needs: [windows, macos]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Linux archive
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          python3 tools/build_atlas.py
+          name=MorinusTraditional-$version
+          git archive --prefix="$name/" --add-virtual-file="$name/version.txt:$version" \
+            -o build.tar HEAD ':!site' ':!tests' ':!.github' ':!docs'
+          tar --transform "s,^,$name/," --append -f build.tar Res/atlas.db
+          gzip -9 < build.tar > "dist/$name-linux.tar.gz"
+
+      - name: What the program asks for updates
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          ls -l dist
+          python3 tools/release_files.py latest "$VERSION" dist --notes packaging/changes.md --page "$SITE_URL"
+          cat dist/latest.json
+          python3 -c "import json; print('\n'.join('- '+n for n in json.load(open('dist/latest.json'))['notes']))" > notes.md
+          { echo; cat packaging/windows/release-notes.md; } >> notes.md
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --target "$GITHUB_SHA" --latest --title "Morinus Traditional $VERSION" --notes-file notes.md

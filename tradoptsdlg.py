@@ -175,13 +175,15 @@ DIALOGS = [
 		(CHECK, 'place_online', 'Search online (GeoNames) when the atlas has no such place', 'Needs internet; the free GeoNames service limits how many searches a user name may make.'),
 		(TEXT, 'place_username', 'GeoNames user name', 'Make a free account at geonames.org and enter its name here, so your searches do not share the limit of all Morinus users.'),
 		(SECTION, 'Time zone'),
-		(CHECK, 'place_timezone', "Offer the birth date's time zone after choosing a place", 'The zone and daylight saving in force at the place on the birth date, for confirmation.'),
+		(CHECK, 'place_timezone', "Set the birth date's time zone after choosing a place", 'The zone and daylight saving in force at the place on the birth date. You are asked only when they are doubtful, e.g. before 1970.'),
 	]),
 	('Windows and errors', [
 		(SECTION, 'Windows'),
 		(CHECK, 'win_remember', 'Open windows with their last size and position', 'Kept in Opts/windows.json.'),
 		(SECTION, 'Errors'),
 		(CHECK, 'err_show', 'Show a message when something goes wrong', 'The details are written to morinus-error.log in any case.'),
+		(SECTION, 'Updates'),
+		(CHECK, 'upd_check', 'Look for a new version once a day', 'Asks GitHub for the number of the latest version when Morinus starts. Nothing about you or your charts is sent.'),
 	]),
 	('Traditional aspects', [
 		(SECTION, 'Aspect rules'),

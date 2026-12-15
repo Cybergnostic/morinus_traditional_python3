@@ -51,3 +51,5 @@ There is no linter configured. CI (`.github/workflows/guismoke.yml`) runs unit t
 - Every new user-visible string goes through `i18n.tr` with a Serbian entry in `i18n_sr.py`.
 - Never commit personal data: `Opts/*`, `Hors/*.hor` (except the shipped `Morinus.hor`), `Res/placedb.dat`, `Res/atlas.db`.
 - Known original-program bugs kept on purpose are listed in README "Known issues" and in `tests/check_smoke.py` `KNOWN`.
+
+@AGENTS.md

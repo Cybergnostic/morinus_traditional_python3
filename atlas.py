@@ -4,6 +4,7 @@ tools/build_atlas.py). GeoNames data: CC BY 4.0, https://www.geonames.org"""
 
 import os
 import math
+import functools
 import sqlite3
 import datetime
 import unicodedata
@@ -36,6 +37,7 @@ def available():
 	return _connect() is not None
 
 
+@functools.lru_cache(maxsize=None)
 def standard_offset(zone):
 	"""The zone's standard offset from UTC this year, in hours (the smaller of
 	its January and July offsets, so summer time is not included)."""
@@ -81,6 +83,19 @@ def search(query, limit=100):
 		region = admin1+', '+country if admin1 else country
 		places.append((name, lon, lat, cc, region, alt, standard_offset(tz)))
 	return places
+
+
+def region(name, lat, lon):
+	"""'region, country' of a place of this name near these coordinates, or ''."""
+	db = _connect()
+	if db is None:
+		return ''
+	sql = '''SELECT p.admin1, p.country FROM names n JOIN places p ON p.id = n.id
+		WHERE n.key = ? AND p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ? ORDER BY p.pop DESC LIMIT 1'''
+	row = db.execute(sql, (normalize(name), lat-0.2, lat+0.2, lon-0.2, lon+0.2)).fetchone()
+	if row is None:
+		return ''
+	return row[0]+', '+row[1] if row[0] else row[1]
 
 
 def zone_at(lat, lon, km=30.0):

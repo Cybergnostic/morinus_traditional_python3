@@ -1,4 +1,5 @@
 """Offline IANA time-zone lookup for Morinus's separate standard offset and DST fields."""
+import functools
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -7,6 +8,21 @@ import atlas
 
 class TimezoneLookupError(ValueError):
     pass
+
+
+class AmbiguousTimeError(TimezoneLookupError):
+    """The local time occurs twice, when the clocks go back. summer and
+    standard are the two results resolve_timezone could have returned."""
+
+    def __init__(self, message, summer, standard):
+        TimezoneLookupError.__init__(self, message)
+        self.summer = summer
+        self.standard = standard
+
+
+@functools.lru_cache(maxsize=1)
+def _finder(cls):
+    return cls(in_memory=True)	# loads the zone borders: once is enough
 
 
 def zone_name(latitude, longitude):
@@ -23,12 +39,19 @@ def zone_name(latitude, longitude):
             )
         return name
     try:
-        name = TimezoneFinder(in_memory=True).timezone_at(lat=latitude, lng=longitude)
+        name = _finder(TimezoneFinder).timezone_at(lat=latitude, lng=longitude)
     except (ValueError, TypeError) as exc:
         raise TimezoneLookupError("Invalid latitude/longitude.") from exc
     if not name:
         raise TimezoneLookupError("No IANA time zone for these coordinates.")
     return name
+
+
+def needs_confirmation(result, year):
+    """Is the zone found doubtful, so that the user should be asked? Not for
+    ordinary dates: only before 1970, where the IANA rules are incomplete for
+    many places, and at sea, where the zone is a guess."""
+    return year < 1970 or result[0].startswith("Etc/")
 
 
 def resolve_timezone(year, month, day, hour, minute, second, latitude, longitude):
@@ -64,11 +87,19 @@ def resolve_timezone(year, month, day, hour, minute, second, latitude, longitude
             "This local time did not exist during a daylight-saving change."
         )
     if len(set(candidates)) > 1:
-        raise TimezoneLookupError(
-            "This local time occurs twice during a clock change. "
-            "Enter the correct GMT offset and DST setting manually."
-        )
-    offset, dst = candidates[0]
+        message = ("This local time occurs twice during a clock change. "
+                   "Enter the correct GMT offset and DST setting manually.")
+        results = [_result(name, year, offset, dst) for offset, dst in candidates]
+        summer = [r for r in results if r[2]]
+        standard = [r for r in results if not r[2]]
+        if len(summer) == 1 and len(standard) == 1:
+            raise AmbiguousTimeError(message, summer[0], standard[0])
+        raise TimezoneLookupError(message)
+    return _result(name, year, *candidates[0])
+
+
+def _result(name, year, offset, dst):
+    """resolve_timezone's result for an offset and its daylight saving part."""
     notes = []
     if dst not in (timedelta(0), timedelta(hours=1)):
         # Morinus's DST checkbox is always one hour; enter the whole offset

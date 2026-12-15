@@ -27,6 +27,8 @@ import commandsearch
 import sidebar
 import time as _time
 import defaultsbtn
+import updates
+import updatesdlg
 import returnslistframe
 import os
 import pickle
@@ -481,6 +483,8 @@ class MFrame(wx.Frame):
         # Help
         self.mhelp = wx.Menu()
         add(self.mhelp, self.ID_Help, 'HEMHelp', self.onHelp)
+        if not updates.OFF:
+            new(self.mhelp, 'Check for updates...', 'Look for a newer version of Morinus Traditional', self.onUpdates)
         add(self.mhelp, self.ID_About, 'HEMAbout', self.onAbout)
         finish(self.mhelp, mtexts.menutxts['MHelp'])
         self.SetMenuBar(menubar)
@@ -937,6 +941,8 @@ class MFrame(wx.Frame):
             dlgm = wx.MessageDialog(self, i18n.tr(mtexts.txtsfiles['DiscardCurrHor']), '', wx.YES_NO | wx.ICON_QUESTION)
             if dlgm.ShowModal() == wx.ID_NO:
                 dlgm.Destroy()
+                if isinstance(event, wx.CloseEvent) and event.CanVeto():
+                    event.Veto()
                 return
             dlgm.Destroy()
         self.destroyDlgs()
@@ -2317,6 +2323,9 @@ class MFrame(wx.Frame):
         else:
             hframe = htmlhelpframe.HtmlHelpFrame(self, -1, mtexts.txtscommon['ProgramTitle'], fname)
             hframe.Show(True)
+
+    def onUpdates(self, event):
+        updatesdlg.check(self)
 
     def onAbout(self, event):
         info = wx.adv.AboutDialogInfo()

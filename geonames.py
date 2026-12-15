@@ -4,9 +4,8 @@ import json
 import urllib.request
 import urllib.parse
 import urllib.error
-import urllib.request
-import urllib.error
-import urllib.parse
+import atlas
+import auto_timezone
 
 class Geonames:
     NAME, LON, LAT, COUNTRYCODE, COUNTRYNAME, ALTITUDE, GMTOFFS = list(range(0, 7))
@@ -23,7 +22,7 @@ class Geonames:
     def fetch_values_from_page(self, url, params, key):
         url = url % urllib.parse.urlencode(params)
         try:
-            page = urllib.request.urlopen(url)
+            page = urllib.request.urlopen(url, timeout=10)
             doc = json.loads(page.read())
             values = doc.get(key, None)
         except Exception as e:
@@ -55,25 +54,20 @@ class Geonames:
         return self.fetch_values_from_page(url, params, 'astergdem')
 
     def get_location_info(self):
+        """Fills in self.li; None if GeoNames could not be asked. The service has
+        separate requests for the offset and the elevation of every place, so the
+        offset comes from the zone borders here and the elevation is asked for only when a place is chosen."""
         info = self.get_basic_info(self.city)
-        if info == None:
-            return False
-        else:
-            self.li = []
-            for it in info:
-                longitude = it.get('lng', 0)
-                latitude = it.get('lat', 0)
-                placename = it.get('name', '')
-                country_code = it.get('countryCode', '')
-                country_name = it.get('countryName', '')
-                gmt_offset = self.get_gmt_offset(longitude, latitude)
-                elevation = self.get_elevation(longitude, latitude)
-                # the service leaves these out for some places
-                if gmt_offset is None:
-                    gmt_offset = 0.0
-                if elevation is None:
-                    elevation = 0
-                self.li.append((placename, float(longitude), float(latitude),
-                 country_code, country_name, elevation, gmt_offset))
+        if info is None:
+            return None
+        self.li = []
+        for it in info:
+            lon, lat = float(it.get('lng', 0)), float(it.get('lat', 0))
+            region = ', '.join(t for t in (it.get('adminName1', ''), it.get('countryName', '')) if t)
+            try:
+                offset = atlas.standard_offset(auto_timezone.zone_name(lat, lon))
+            except auto_timezone.TimezoneLookupError:
+                offset = self.get_gmt_offset(lon, lat) or 0.0
+            self.li.append((it.get('name', ''), lon, lat, it.get('countryCode', ''), region, 0, offset))
 
-            return True
+        return self.li

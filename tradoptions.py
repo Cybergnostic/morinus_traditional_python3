@@ -34,7 +34,7 @@ DEFAULTS = {
 	'place_atlas': True,
 	'place_online': True,
 	'place_username': 'morinastro',
-	'place_timezone': True,		# offer the birth date's time zone after choosing a place
+	'place_timezone': True,		# set the birth date's time zone after choosing a place
 	# chart drawing
 	'chart_smooth': True,		# antialiased lines and circles
 	'chart_quality': 'standard',	# standard pixels, high = 2x raster and LANCZOS reduction
@@ -67,6 +67,7 @@ DEFAULTS = {
 	# windows and errors
 	'win_remember': True,
 	'err_show': True,
+	'upd_check': True,		# look for a new version once a day
 }
 
 _values = None

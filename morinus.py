@@ -27,12 +27,14 @@ import morin
 import errorreport
 import windowmemory
 import gtkfit
+import updates
+import updatesdlg
 
 
 class Morinus(wx.App):
 	def OnInit(self):
 		try:
-			progPath = os.path.dirname(sys.argv[0])
+			progPath = os.environ.get('MORINUS_DATA_HOME') or os.path.dirname(sys.argv[0])
 			os.chdir(progPath)
 		except:
 			pass
@@ -49,9 +51,11 @@ class Morinus(wx.App):
 
 		frame = morin.MFrame(None, -1, mtexts.txtscommon['ProgramTitle'], opts)
 		frame.Show(True)
+		updatesdlg.atStart(frame)
 
 		return True
 
  
 app = Morinus(0)
 app.MainLoop()
+updates.runPending()
