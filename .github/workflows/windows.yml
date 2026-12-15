@@ -1,10 +1,8 @@
-# Builds and tests the Windows program on every push to main. For a release
+# Builds and tests the Windows program on request. For a release
 # (release.yml calls it) it also makes the small updates from earlier versions.
 name: Windows build
 
 on:
-  push:
-    branches: [main]
   workflow_call:
   workflow_dispatch:
 

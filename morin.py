@@ -144,12 +144,11 @@ class MFrame(wx.Frame):
 
     def __init__(self, parent, id, title, opts):
         wx.Frame.__init__(self, parent, id, i18n.tr(title), wx.DefaultPosition, wx.Size(MFrame.XSIZE, MFrame.YSIZE))
-        icon_path = os.path.join("Res", "morinus-icon.png")
-        if os.path.isfile(icon_path):
-            image = wx.Image(icon_path, wx.BITMAP_TYPE_PNG)
+        self.portrait = wx.Image(os.path.join('Res', 'morinus-icon.png'), wx.BITMAP_TYPE_PNG)
+        if self.portrait.IsOk():
             icons = wx.IconBundle()
             for size in (16, 24, 32, 48, 64, 128, 256):
-                scaled = image.Scale(size, size, wx.IMAGE_QUALITY_HIGH)
+                scaled = self.portrait.Scale(size, size, wx.IMAGE_QUALITY_HIGH)
                 icons.AddIcon(wx.Icon(wx.Bitmap(scaled)))
             self.SetIcons(icons)
         self.sectanswers = {}
@@ -493,6 +492,7 @@ class MFrame(wx.Frame):
         add(self.mhelp, self.ID_Help, 'HEMHelp', self.onHelp)
         if not updates.OFF:
             new(self.mhelp, 'Check for updates...', 'Look for a newer version of Morinus Traditional', self.onUpdates)
+        new(self.mhelp, 'Source code on GitHub', 'Open the Morinus source code', self.onSourceCode)
         add(self.mhelp, self.ID_About, 'HEMAbout', self.onAbout)
         finish(self.mhelp, mtexts.menutxts['MHelp'])
         self.SetMenuBar(menubar)
@@ -2335,13 +2335,18 @@ class MFrame(wx.Frame):
     def onUpdates(self, event):
         updatesdlg.check(self)
 
+    def onSourceCode(self, event):
+        wx.LaunchDefaultBrowser(updates.REPOSITORY)
+
     def onAbout(self, event):
         info = wx.adv.AboutDialogInfo()
         info.Name = 'Morinus Traditional'
         info.Version = version.VERSION + i18n.tr(' (based on Morinus 6.2 by Robert Nagy)')
         info.Copyright = mtexts.txtscommon['FreeSoft']
         info.Description = mtexts.txtscommon['Description'] + str(astrology.swe_version())
-        info.WebSite = ('https://github.com/Cybergnostic/morinus_traditional_python3', 'GitHub')
+        info.SetWebSite('https://morinus.cybergnostic6.workers.dev/', i18n.tr('Morinus website'))
+        if self.portrait.IsOk():
+            info.SetIcon(wx.Icon(wx.Bitmap(self.portrait.Scale(80, 80, wx.IMAGE_QUALITY_HIGH))))
         info.Developers = [
             'Jovan Veljković (Cybergnostic), Serbia; cybergnostic6@gmail.com\n'
             + i18n.tr('(Python 3 and Linux port, traditional techniques, new interface)') + '\n\nMorinus 6.2:',
@@ -2416,8 +2421,7 @@ class MFrame(wx.Frame):
         self.SetTitle(i18n.tr(self.title))
 
     def drawSplash(self):
-        splashpath = os.path.join('Res', 'Morinus.jpg')
-        self.buffer = wx.Image(splashpath).ConvertToBitmap()
+        self.splashBitmap = None
         self.updateStatus()
         if getattr(self, 'sidebar', None):
             self.placeSidebar()
@@ -2498,33 +2502,33 @@ class MFrame(wx.Frame):
         self.statusbar.SetStatusText(i18n.tr('%s \u00b7 %s \u00b7 %s node') % (self.gchart.hsystem[self.options.hsys], zodiac, node.lower()), 3)
 
     def onEraseBackground(self, event):
-        dc = wx.ClientDC(self)
-        x = y = 0
-        if self.splash:
-            size = self.GetClientSize()
-            x = size.x // 2 - self.buffer.GetWidth() // 2
-            y = size.y // 2 - self.buffer.GetHeight() // 2
-            bkgclr = self.options.clrbackground
-            if self.options.bw:
-                bkgclr = (255, 255, 255)
-            self.SetBackgroundColour(bkgclr)
-            self.ClearBackground()
-        dc.DrawBitmap(self.buffer, x, y)
+        self.drawClient(wx.ClientDC(self))
 
     def onPaint(self, event):
         # GTK3 only allows drawing from a PaintDC in the paint handler
-        dc = wx.PaintDC(self)
-        x = y = 0
-        if self.splash:
-            size = self.GetClientSize()
-            x = size.x // 2 - self.buffer.GetWidth() // 2
-            y = size.y // 2 - self.buffer.GetHeight() // 2
-            bkgclr = self.options.clrbackground
-            if self.options.bw:
-                bkgclr = (255, 255, 255)
-            dc.SetBackground(wx.Brush(bkgclr))
-            dc.Clear()
-        dc.DrawBitmap(self.buffer, x, y)
+        self.drawClient(wx.PaintDC(self))
+
+    def drawClient(self, dc):
+        if not self.splash:
+            dc.DrawBitmap(self.buffer, 0, 0)
+            return
+
+        background = wx.WHITE if self.options.bw else wx.Colour(*self.options.clrbackground)
+        dc.SetBackground(wx.Brush(background))
+        dc.Clear()
+        dc.SetTextForeground(wx.BLACK if background.GetLuminance() > 0.45 else wx.WHITE)
+        dc.SetFont(self.GetFont().Larger())
+        caption = 'Morinus Traditional  ·  ' + version.VERSION
+        tw, th = dc.GetTextExtent(caption)
+        width, height = self.GetClientSize()
+        gap = self.FromDIP(16)
+        side = max(1, min(self.FromDIP(320), width - gap, height - th - 3 * gap))
+        y = (height - side - gap - th) // 2
+        if self.portrait.IsOk():
+            if self.splashBitmap is None or self.splashBitmap.GetWidth() != side:
+                self.splashBitmap = wx.Bitmap(self.portrait.Scale(side, side, wx.IMAGE_QUALITY_HIGH))
+            dc.DrawBitmap(self.splashBitmap, (width - side) // 2, y, True)
+        dc.DrawText(caption, (width - tw) // 2, y + side + gap)
 
     def onLeftUp(self, event):
         if not self.splash and self.options.enableclick:

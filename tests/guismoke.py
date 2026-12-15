@@ -119,7 +119,7 @@ HANDLERS = ['onLoad', 'comparisonGrid', 'multiWheel', 'chartQuality', 'tablePres
 	'onAppearance1', 'onAppearance2', 'onDignities', 'onTriplicities', 'onTerms', 'onDecans', 'onChartAlmuten', 'onTopicals',
 	'onAyanamsha', 'onColors', 'onOrbs', 'onPrimaryDirsOpt', 'onPrimaryKeys', 'onPDsInChartOpt', 'onLotsOpt', 'onSyzygy',
 	'onFixedStarsOpt', 'onProfectionsOpt', 'onFirdariaOpt', 'onDefLocationOpt', 'onMenuSelFirst', 'onMenuSelSecond',
-	'onLanguages', 'onAutoSaveOpts', 'onSaveOpts', 'onReload', 'onHelp', 'onAbout', 'onClose', 'onLoad', 'onExit']
+	'onLanguages', 'onAutoSaveOpts', 'onSaveOpts', 'onReload', 'onHelp', 'onSourceCode', 'onAbout', 'onClose', 'onLoad', 'onExit']
 
 
 # option overrides for --variant N, to reach code behind non-default settings
@@ -305,10 +305,20 @@ def main():
 		gtkfit.install()
 	except ImportError:
 		pass
+	# Exercise the Help links without opening a browser on the test machine.
+	def open_source(url):
+		assert url == morin.updates.REPOSITORY
+		return True
+	wx.LaunchDefaultBrowser = open_source
 	wx.Dialog.ShowModal = dialog_modal
 	wx.MessageDialog.ShowModal = message_modal
 	# on Windows the About box is native and modal, out of reach of the patches
-	wx.adv.AboutBox = lambda info, parent=None: None
+	def about_box(info, parent=None):
+		assert info.GetWebSiteURL() == 'https://morinus.cybergnostic6.workers.dev/'
+		assert info.HasIcon()
+		if wx.Platform != '__WXMSW__':
+			wx.adv.GenericAboutBox(info, parent)
+	wx.adv.AboutBox = about_box
 	# wx.MessageBox opens a native dialog that the patches above do not reach
 	wx.MessageBox = lambda message, caption='', style=wx.OK, parent=None, *a: wx.YES if style & wx.YES_NO else wx.OK
 	wx.FileDialog.ShowModal = file_modal
@@ -317,10 +327,6 @@ def main():
 	# native pickers would block the run; answer them like a user who cancels
 	for cls in (wx.ColourDialog, wx.FontDialog, wx.DirDialog, wx.TextEntryDialog, wx.SingleChoiceDialog, wx.MultiChoiceDialog, wx.PrintDialog):
 		cls.ShowModal = lambda self: wx.ID_CANCEL
-	# the native GTK about box is not a wx window and cannot be closed from here
-	# (on Windows the generic one is modal too and would hang the run: keep the stub above)
-	if wx.Platform != '__WXMSW__':
-		wx.adv.AboutBox = lambda info, parent=None: wx.adv.GenericAboutBox(info, parent)
 
 	state = STATE
 	state.update({'step': 'startup', 'filepath': horpath})
@@ -357,7 +363,9 @@ def main():
 	frame = morin.MFrame(None, -1, mtexts.txtscommon['ProgramTitle'], opts)
 	frame.Show(True)
 
-	if '--multiwheel-visibility-only' in sys.argv:
+	if '--startup-only' in sys.argv:
+		steps = iter(['onLoad', 'onClose', 'onSourceCode', 'onAbout', 'onExit'])
+	elif '--multiwheel-visibility-only' in sys.argv:
 		steps = iter(['onLoad', 'multiWheel', 'onExit'])
 	elif '--a5-points-only' in sys.argv:
 		steps = iter(['onLoad', 'multiWheel', 'aspectsWorkspace', 'onExit'])

@@ -187,6 +187,8 @@ TEXTS.update({
 	# updates
 	'Updates': 'Nove verzije', 'Look for a new version once a day': 'Jednom dnevno proveri da li ima nove verzije',
 	'Asks GitHub for the number of the latest version when Morinus starts. Nothing about you or your charts is sent.': 'Pri pokretanju pita GitHub za broj poslednje verzije. Ne šalje se ništa o vama ni o vašim kartama.',
+	'Morinus website': 'Sajt programa Morinus', 'Source code on GitHub': 'Izvorni kod na GitHub-u',
+	'Open the Morinus source code': 'Otvori izvorni kod programa Morinus',
 	'Check for updates': 'Potraži novu verziju', 'Look for a newer version of Morinus Traditional': 'Proveri da li postoji novija verzija programa Morinus Traditional',
 	'New version': 'Nova verzija', 'Morinus Traditional %s is available': 'Dostupan je Morinus Traditional %s', 'You have version %s.': 'Vi imate verziju %s.',
 	'The update is %s. Your charts, settings and places are kept.': 'Veličina nadogradnje je %s. Vaše karte, podešavanja i mesta ostaju sačuvani.',

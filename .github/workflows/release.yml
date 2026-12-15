@@ -13,6 +13,10 @@ permissions:
 
 jobs:
   # never from the private repository: its builds contain private settings
+  checks:
+    if: ${{ !github.event.repository.private }}
+    uses: ./.github/workflows/gui-smoke.yml
+
   windows:
     if: ${{ !github.event.repository.private }}
     uses: ./.github/workflows/windows.yml
@@ -22,8 +26,8 @@ jobs:
     uses: ./.github/workflows/macos.yml
 
   publish:
-    needs: [windows, macos]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' }}
+    # Every required job must succeed before GitHub publishes any packages.
+    needs: [checks, windows, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,6 +35,8 @@ jobs:
 
       - uses: actions/download-artifact@v5
         with:
+          # Exclude the GUI test reports from the published assets.
+          pattern: MorinusTraditional-*
           path: dist
           merge-multiple: true
 

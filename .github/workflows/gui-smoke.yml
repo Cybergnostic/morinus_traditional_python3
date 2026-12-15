@@ -1,12 +1,12 @@
-# Opens every menu command, popup menu and dialog of Morinus (tests/guismoke.py)
-# on Linux and Windows on every push, and fails on any new error.
+# Full GUI coverage runs on demand and gates publication of releases.
 name: GUI smoke test
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   linux:
