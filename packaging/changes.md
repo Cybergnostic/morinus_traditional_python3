@@ -4,6 +4,11 @@ What is new in each release, newest first. The section of a version is shown
 on the release page and in the program when it offers the update, so write it
 for astrologers, one line a point.
 
+## 1.4.1
+
+- The startup screen now shows the Morinus medallion and your installed version.
+- Open the Morinus website from Help → About, or choose Help → Source code on GitHub to see the project files.
+
 ## 1.4.0
 
 - Choosing a place now sets the right time zone and daylight saving for the date by itself, and they follow when you change the date. You are asked only when they are doubtful: before 1970, at sea, or in the hour the clocks go back.
