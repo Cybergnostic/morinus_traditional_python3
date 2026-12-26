@@ -4,6 +4,11 @@ What is new in each release, newest first. The section of a version is shown
 on the release page and in the program when it offers the update, so write it
 for astrologers, one line a point.
 
+## 1.4.2
+
+- Time lords in the side panel: at a solar return the age, Ptolemy's age and the firdaria now change in the year they begin; before, they could stay a year behind (for example still Moon and Mercury at the solar return in which Saturn begins), unlike the Firdaria table.
+- A sharper Morin portrait on the startup screen and sharper program icons.
+
 ## 1.4.1
 
 - The startup screen now shows the Morinus medallion and your installed version.
