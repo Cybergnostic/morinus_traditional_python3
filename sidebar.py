@@ -5,6 +5,7 @@ the Time lords tab (profection, firdaria, zodiacal releasing and decennials of
 today)."""
 
 import i18n
+import datetime
 import json
 import wx
 import wx.html
@@ -292,11 +293,13 @@ class Sidebar(wx.Panel):
 		now = self.chart.time.jd if self.radix else zodiacalreleasing.now()
 		if now < h.time.jd:
 			return '<p>%s</p>' % i18n.tr('Before the birth: no time lords.')
-		age = (now - h.time.jd) / 365.2425
-		out = ['<p>%s %s: %s</p>' % (i18n.tr('Of the radix at this chart,' if self.radix else 'Today,'), jdstr(h, now), i18n.tr('age %d') % int(age))]
-		# the profection year changes at the exact solar return
+		# the profection year (and the age in completed years) changes at the
+		# exact solar return; dividing by a calendar year left the age a hair
+		# short of whole at a solar return, one year behind
 		sidereal = h.options.ayanamsha != 0
 		year = multiwheel_highlight.solar_year_at(h, now)
+		age = year - h.time.origyear if year is not None else (now - h.time.jd) / 365.2422
+		out = ['<p>%s %s: %s</p>' % (i18n.tr('Of the radix at this chart,' if self.radix else 'Today,'), jdstr(h, now), i18n.tr('age %d') % int(age))]
 		annual = multiwheel_highlight.annual_profection(h, year, sidereal) if year is not None else None
 		if annual is not None:
 			prof = annual[0]
@@ -320,7 +323,7 @@ class Sidebar(wx.Panel):
 		pl, first, last = multiwheel_highlight.ptolemaic_age(int(age))
 		out.append(self.head("Ptolemy's age"))
 		out.append(self.rows([("Ruler of the age", '%s (%s)' % (planetname(pl), (i18n.tr('%d-%d years') % (first, last)) if last is not None else (i18n.tr('from %d years') % first)))]))
-		fir = self.firdariaNow(h, night, age)
+		fir = self.firdariaNow(h, night, now)
 		if fir:
 			out.append(self.head('Firdaria'))
 			out.append(self.rows(fir))
@@ -339,28 +342,24 @@ class Sidebar(wx.Panel):
 		out.append('<p><font color="$GREY" size="-1">%s</font></p>' % i18n.tr('Profection by whole signs from the Ascendant; the tables (Tables menu) give the full periods.'))
 		return ''.join(out)
 
-	def firdariaNow(self, h, night, age):
-		"""The firdaria period and sub-period of chart h at an age, with Morinus's sequences."""
-		try:
-			f = firdaria.Firdaria(h.time.origyear, h.time.origmonth, h.time.origday, h.options, not night)
-		except (ValueError, OverflowError):
+	def firdariaNow(self, h, night, jd):
+		"""The firdaria period and sub-period of chart h at jd: the same calendar
+		periods as the Firdaria table and the multi-wheel (from the birthday,
+		in calendar years), with Morinus's sequences."""
+		import astrology
+		y, m, d, hours = astrology.swe_revjul(jd, astrology.SE_GREG_CAL)
+		when = datetime.datetime(y, m, d) + datetime.timedelta(hours=hours)
+		found = multiwheel_highlight.at_firdaria(h, when)
+		if not found:
 			return None
+		planet, sub = found
+		f = firdaria.Firdaria(h.time.origyear, h.time.origmonth, h.time.origday, h.options, not night)
 		seq = f.dailyplanetaryyears if f.isdaily else f.nightlyplanetaryyearsbonatti if h.options.isfirbonatti else f.nightlyplanetaryyearsalbiruni
-		total = sum(y for p, y in seq)
-		t = age % total
-		for index, (planet, years) in enumerate(seq):
-			if t < years:
-				pairs = [('Period', i18n.tr('%s (%d years)') % (planetname(planet), years))]
-				if not f.isNode(index):
-					sub = int(t / (years / 7.0))
-					k = index
-					for _ in range(sub):
-						k = f.nextIndex(k)
-					pairs.append(('Sub-period', planetname(seq[k][0])))
-				return pairs
-			t -= years
-		return None
-
+		years = dict(seq)[planet]
+		pairs = [('Period', i18n.tr('%s (%d years)') % (planetname(planet), years))]
+		if sub is not None:
+			pairs.append(('Sub-period', planetname(sub)))
+		return pairs
 
 def traditional_phase(rep):
 	"""The synodic phase, 'Under beams (west) (superior)', with its label and group translated."""
